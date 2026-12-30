@@ -27,9 +27,11 @@ final class ProductController extends Controller
 
     public function index(): void
     {
-        $search = $_GET['search'] ?? '';
+        $search = $_GET['q'] ?? $_GET['search'] ?? '';
         $search = is_string($search) ? trim($search) : '';
-        $this->renderIndex(null, $search, $this->requestedPage());
+        $isAjax = ($_GET['ajax'] ?? null) === '1'
+            || strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest';
+        $this->renderIndex(null, $search, $this->requestedPage(), $isAjax);
     }
 
     public function show(string $id): void
@@ -40,9 +42,11 @@ final class ProductController extends Controller
             return;
         }
 
+        $productModel = new Product();
         $this->render('inventory/products/show', [
-            'images' => (new ProductImage())->getImagesByProductId($id),
-            'pageTitle' => (string) $product['name'] . ' - Mini ERP',
+            'imageCredits' => $productModel->getImageAttributions($product),
+            'imageUrls' => $productModel->getImages($product),
+            'pageTitle' => (string) $product['name'] . ' - Công ty TNHH Văn Toàn',
             'product' => $product,
         ]);
     }
@@ -110,6 +114,7 @@ final class ProductController extends Controller
 
         try {
             $uploadedImages = $this->validatedProductImages();
+            $uploadedSlotImages = $this->validatedProductSlotImages();
         } catch (\InvalidArgumentException $exception) {
             $this->renderForm('create', $values, $exception->getMessage());
             return;
@@ -119,7 +124,16 @@ final class ProductController extends Controller
         $storedImagePaths = [];
         try {
             $pdo->beginTransaction();
-            $productId = (new Product())->insert($this->databaseValues($values));
+            $productModel = new Product();
+            $productId = $productModel->insert(array_merge(
+                $this->databaseValues($values),
+                $this->storeProductSlotImages(
+                    $uploadedSlotImages,
+                    $values,
+                    true,
+                    $storedImagePaths
+                )
+            ));
             $this->storeProductImages($productId, $uploadedImages, false, $storedImagePaths);
             (new ActivityLog())->log(
                 'product.create',
@@ -193,6 +207,7 @@ final class ProductController extends Controller
 
         try {
             $uploadedImages = $this->validatedProductImages();
+            $uploadedSlotImages = $this->validatedProductSlotImages();
         } catch (\InvalidArgumentException $exception) {
             $this->renderForm('edit', $values, $exception->getMessage(), $product);
             return;
@@ -202,7 +217,16 @@ final class ProductController extends Controller
         $storedImagePaths = [];
         try {
             $pdo->beginTransaction();
-            $model->update($id, $this->databaseValues($values));
+            $slotImageValues = $this->storeProductSlotImages(
+                $uploadedSlotImages,
+                $values,
+                false,
+                $storedImagePaths
+            );
+            $model->update($id, array_merge(
+                $this->databaseValues($values),
+                $slotImageValues
+            ));
             if ($uploadedImages !== []) {
                 $hasMainImage = false;
                 foreach ((new ProductImage())->getImagesByProductId($id) as $existingImage) {
@@ -331,20 +355,40 @@ final class ProductController extends Controller
         $this->redirect('/product/edit/' . rawurlencode($productId));
     }
 
-    private function renderIndex(?string $error = null, string $search = '', int $page = 1): void
+    private function renderIndex(
+        ?string $error = null,
+        string $search = '',
+        int $page = 1,
+        bool $ajax = false
+    ): void
     {
         $result = (new Product())->getPaginatedWithCategory($search, $page, self::ITEMS_PER_PAGE);
-        $this->render('inventory/products/index', [
+        $data = [
             'canManage' => AuthMiddleware::hasRole(1)
                 || AuthMiddleware::hasRole(2)
                 || AuthMiddleware::hasRole(4),
             'csrfToken' => $this->csrfToken(),
             'error' => $error,
-            'pageTitle' => 'Sản phẩm - Mini ERP',
+            'pageTitle' => 'Sản phẩm - Công ty TNHH Văn Toàn',
             'pagination' => $result['pagination'],
             'products' => $result['items'],
             'search' => $search,
-        ]);
+        ];
+        if ($ajax) {
+            header('Content-Type: text/html; charset=UTF-8');
+            $viewsDirectory = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'Views';
+            $paginationViewPath = $viewsDirectory
+                . DIRECTORY_SEPARATOR . 'layouts'
+                . DIRECTORY_SEPARATOR . 'pagination.php';
+            extract($data, EXTR_SKIP);
+            require $viewsDirectory
+                . DIRECTORY_SEPARATOR . 'inventory'
+                . DIRECTORY_SEPARATOR . 'products'
+                . DIRECTORY_SEPARATOR . '_search_results.php';
+            return;
+        }
+
+        $this->render('inventory/products/index', $data);
     }
 
     private function validatedProductImages(): array
@@ -465,6 +509,159 @@ final class ProductController extends Controller
         return $validatedImages;
     }
 
+    private function validatedProductSlotImages(): array
+    {
+        $validatedImages = [];
+        for ($slot = 1; $slot <= 4; $slot++) {
+            $upload = $_FILES['image_' . $slot . '_file'] ?? null;
+            if ($upload === null) {
+                continue;
+            }
+            if (!is_array($upload)) {
+                throw new \InvalidArgumentException('Dữ liệu ảnh tải lên không hợp lệ.');
+            }
+
+            $error = $upload['error'] ?? null;
+            if (!is_int($error)) {
+                throw new \InvalidArgumentException('Dữ liệu ảnh tải lên không hợp lệ.');
+            }
+            if ($error === UPLOAD_ERR_NO_FILE) {
+                continue;
+            }
+            if ($error !== UPLOAD_ERR_OK) {
+                throw new \InvalidArgumentException('Không thể tải ảnh lên. Vui lòng thử lại.');
+            }
+
+            $temporaryPath = $upload['tmp_name'] ?? null;
+            $originalName = $upload['name'] ?? null;
+            if (
+                !is_string($temporaryPath)
+                || !is_uploaded_file($temporaryPath)
+                || !is_string($originalName)
+            ) {
+                throw new \InvalidArgumentException('Tệp ảnh tải lên không hợp lệ.');
+            }
+
+            $fileSize = filesize($temporaryPath);
+            if ($fileSize === false) {
+                throw new \RuntimeException('Không thể đọc kích thước ảnh tải lên.');
+            }
+            if ($fileSize < 1 || $fileSize > self::MAX_PRODUCT_IMAGE_SIZE) {
+                throw new \InvalidArgumentException('Mỗi ảnh phải có dung lượng không quá 5 MB.');
+            }
+
+            $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+            if ($extension === 'svg') {
+                if (!$this->isSafeProductSvg($temporaryPath)) {
+                    throw new \InvalidArgumentException('Tệp SVG không hợp lệ hoặc chứa nội dung không an toàn.');
+                }
+                $validatedImages[$slot] = [
+                    'extension' => 'svg',
+                    'temporary_path' => $temporaryPath,
+                ];
+                continue;
+            }
+
+            $fileInfo = finfo_open(FILEINFO_MIME_TYPE);
+            if ($fileInfo === false) {
+                throw new \RuntimeException('Không thể xác minh định dạng ảnh trên máy chủ.');
+            }
+            try {
+                $mimeType = finfo_file($fileInfo, $temporaryPath);
+            } finally {
+                finfo_close($fileInfo);
+            }
+
+            $mimeExtensions = [
+                'image/jpeg' => 'jpg',
+                'image/png' => 'png',
+                'image/webp' => 'webp',
+            ];
+            if (!is_string($mimeType) || !isset($mimeExtensions[$mimeType])) {
+                throw new \InvalidArgumentException('Chỉ chấp nhận ảnh JPG, JPEG, PNG, WebP hoặc SVG.');
+            }
+
+            $imageInfo = @getimagesize($temporaryPath);
+            if (!is_array($imageInfo) || ($imageInfo['mime'] ?? null) !== $mimeType) {
+                throw new \InvalidArgumentException('Tệp tải lên không phải ảnh hợp lệ.');
+            }
+
+            $width = (int) ($imageInfo[0] ?? 0);
+            $height = (int) ($imageInfo[1] ?? 0);
+            if (
+                $width < 1
+                || $height < 1
+                || $width * $height > self::MAX_PRODUCT_IMAGE_PIXELS
+            ) {
+                throw new \InvalidArgumentException('Kích thước ảnh vượt quá giới hạn cho phép.');
+            }
+
+            $validatedImages[$slot] = [
+                'extension' => $mimeExtensions[$mimeType],
+                'temporary_path' => $temporaryPath,
+            ];
+        }
+
+        return $validatedImages;
+    }
+
+    private function isSafeProductSvg(string $path): bool
+    {
+        $contents = file_get_contents($path);
+        if (!is_string($contents)) {
+            throw new \RuntimeException('Không thể đọc ảnh SVG tải lên.');
+        }
+
+        return preg_match('/\A(?:\xEF\xBB\xBF)?\s*(?:<\?xml[^>]*>\s*)?<svg\b/i', $contents) === 1
+            && preg_match(
+                '/<!DOCTYPE|<!ENTITY|<\s*(?:script|foreignObject)\b|\bon[a-z]+\s*=|'
+                . 'href\s*=\s*([\'"])\s*(?!#)|url\s*\(/i',
+                $contents
+            ) !== 1;
+    }
+
+    private function storeProductSlotImages(
+        array $uploads,
+        array $values,
+        bool $isCreate,
+        array &$storedImagePaths
+    ): array {
+        $imageValues = [];
+        $directory = dirname(__DIR__, 2)
+            . DIRECTORY_SEPARATOR . 'public'
+            . DIRECTORY_SEPARATOR . 'uploads'
+            . DIRECTORY_SEPARATOR . 'products';
+
+        foreach (range(1, 4) as $slot) {
+            $field = 'image_' . $slot;
+            if (isset($uploads[$slot])) {
+                if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {
+                    throw new \RuntimeException('Không thể tạo thư mục lưu ảnh sản phẩm.');
+                }
+                if (!is_writable($directory)) {
+                    throw new \RuntimeException('Thư mục lưu ảnh sản phẩm không có quyền ghi.');
+                }
+
+                do {
+                    $filename = bin2hex(random_bytes(16)) . '.' . $uploads[$slot]['extension'];
+                    $destination = $directory . DIRECTORY_SEPARATOR . $filename;
+                } while (file_exists($destination));
+
+                if (!move_uploaded_file($uploads[$slot]['temporary_path'], $destination)) {
+                    throw new \RuntimeException('Không thể lưu ảnh sản phẩm lên máy chủ.');
+                }
+                $storedImagePaths[] = $destination;
+                $imageValues[$field] = 'uploads/products/' . $filename;
+            } elseif (($values[$field . '_url'] ?? '') !== '') {
+                $imageValues[$field] = $values[$field . '_url'];
+            } elseif ($isCreate) {
+                $imageValues[$field] = null;
+            }
+        }
+
+        return $imageValues;
+    }
+
     private function storeProductImages(
         int|string $productId,
         array $images,
@@ -562,7 +759,10 @@ final class ProductController extends Controller
             'images' => $form === 'edit' && $product !== null
                 ? ($images ?? (new ProductImage())->getImagesByProductId($product['id']))
                 : [],
-            'pageTitle' => ($form === 'edit' ? 'Sửa' : 'Thêm') . ' sản phẩm - Mini ERP',
+            'currentImages' => $form === 'edit' && $product !== null
+                ? (new Product())->getImages($product)
+                : [],
+            'pageTitle' => ($form === 'edit' ? 'Sửa' : 'Thêm') . ' sản phẩm - Công ty TNHH Văn Toàn',
             'product' => $product,
             'values' => $values,
         ]);
@@ -578,6 +778,10 @@ final class ProductController extends Controller
             'cost_price' => '0.00',
             'sale_price' => '0.00',
             'min_stock' => '0.000',
+            'image_1_url' => '',
+            'image_2_url' => '',
+            'image_3_url' => '',
+            'image_4_url' => '',
         ];
     }
 
@@ -641,6 +845,20 @@ final class ProductController extends Controller
 
         if (!$this->isValidDecimal($values['min_stock'], 12, 3)) {
             return 'Tồn kho tối thiểu phải là số không âm, tối đa 3 chữ số thập phân.';
+        }
+
+        for ($slot = 1; $slot <= 4; $slot++) {
+            $url = $values['image_' . $slot . '_url'];
+            if (
+                $url !== ''
+                && (
+                    strlen($url) > 255
+                    || filter_var($url, FILTER_VALIDATE_URL) === false
+                    || !in_array(strtolower((string) parse_url($url, PHP_URL_SCHEME)), ['http', 'https'], true)
+                )
+            ) {
+                return 'Liên kết ảnh phải là URL HTTP hoặc HTTPS hợp lệ và không quá 255 ký tự.';
+            }
         }
 
         return null;

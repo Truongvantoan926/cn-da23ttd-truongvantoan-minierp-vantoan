@@ -19,6 +19,34 @@
     <?php endif; ?>
 
     <div class="card border-0 shadow-sm">
+        <div class="card-body border-bottom">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <div style="width:360px;max-width:100%;flex:0 1 360px;">
+                    <input
+                        type="search"
+                        class="form-control"
+                        id="supplier-search"
+                        placeholder="Tìm theo tên nhà cung cấp hoặc mã NCC..."
+                        aria-label="Tìm theo tên nhà cung cấp hoặc mã NCC"
+                        autocomplete="off"
+                    >
+                </div>
+                <div class="d-flex gap-2">
+                    <button
+                        type="button"
+                        id="supplier-search-button"
+                        class="btn text-white"
+                        style="background-color:#0b4a3f;border-color:#0b4a3f;padding:.375rem .75rem;width:auto;display:inline-flex;align-items:center;gap:6px;"
+                    >
+                        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                        Tìm kiếm
+                    </button>
+                    <button type="button" id="supplier-search-clear" class="btn btn-outline-secondary">
+                        Xóa lọc
+                    </button>
+                </div>
+            </div>
+        </div>
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
                 <thead class="table-light">
@@ -42,7 +70,11 @@
                         </tr>
                     <?php else: ?>
                         <?php foreach ($suppliers as $supplier): ?>
-                            <tr>
+                            <tr
+                                data-supplier-row
+                                data-supplier-name="<?= htmlspecialchars((string) $supplier['name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
+                                data-supplier-code="<?= htmlspecialchars((string) $supplier['code'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
+                            >
                                 <td class="ps-4 fw-semibold">
                                     <?= htmlspecialchars((string) $supplier['code'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
                                 </td>
@@ -80,6 +112,11 @@
                                 <?php endif; ?>
                             </tr>
                         <?php endforeach; ?>
+                        <tr data-filter-empty hidden>
+                            <td colspan="<?= $canManage ? '6' : '5' ?>" class="text-center text-secondary py-5">
+                                Không tìm thấy nhà cung cấp phù hợp.
+                            </td>
+                        </tr>
                     <?php endif; ?>
                 </tbody>
             </table>
@@ -87,3 +124,50 @@
     </div>
 <?php require $paginationViewPath; ?>
 </main>
+<script>
+(() => {
+    const input = document.getElementById('supplier-search');
+    const searchButton = document.getElementById('supplier-search-button');
+    const clearButton = document.getElementById('supplier-search-clear');
+    const rows = document.querySelectorAll('[data-supplier-row]');
+    const emptyState = document.querySelector('[data-filter-empty]');
+
+    const normalize = (value) => value
+        .trim()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[đĐ]/g, 'd')
+        .toLowerCase();
+
+    const filterSuppliers = () => {
+        const query = normalize(input.value);
+        let visibleCount = 0;
+
+        rows.forEach((row) => {
+            const name = normalize(row.dataset.supplierName || '');
+            const code = normalize(row.dataset.supplierCode || '');
+            const matches = query === '' || name.startsWith(query) || code.startsWith(query);
+            row.hidden = !matches;
+            if (matches) {
+                visibleCount += 1;
+            }
+        });
+
+        if (emptyState) {
+            emptyState.hidden = visibleCount > 0;
+        }
+    };
+
+    input.addEventListener('input', () => {
+        filterSuppliers();
+    });
+
+    searchButton.addEventListener('click', filterSuppliers);
+
+    clearButton.addEventListener('click', () => {
+        input.value = '';
+        filterSuppliers();
+        input.focus();
+    });
+})();
+</script>

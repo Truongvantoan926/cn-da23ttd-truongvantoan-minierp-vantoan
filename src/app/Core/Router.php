@@ -8,15 +8,42 @@ use ReflectionMethod;
 
 final class Router
 {
+    private const PUBLIC_CONTROLLERS = [
+        'App\\Controllers\\AuthController',
+        'App\\Controllers\\ShopController',
+    ];
+
     public function dispatch(): void
     {
         $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
         $path = is_string($path) ? $path : '/';
-        $basePath = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? ''));
-        $basePath = rtrim($basePath, '/.');
+        $basePaths = [];
+        $baseUrlPath = parse_url(defined('BASE_URL') ? BASE_URL : '', PHP_URL_PATH);
+        $scriptBasePath = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? ''));
+        foreach ([$baseUrlPath, $scriptBasePath] as $basePath) {
+            if (!is_string($basePath)) {
+                continue;
+            }
 
-        if ($basePath !== '' && ($path === $basePath || str_starts_with($path, $basePath . '/'))) {
-            $path = substr($path, strlen($basePath));
+            $basePath = rtrim($basePath, '/.');
+            if ($basePath !== '') {
+                $basePaths[] = $basePath;
+                if (preg_match('~/src/public$~', $basePath) === 1) {
+                    $cleanBasePath = preg_replace('~/src/public$~', '', $basePath);
+                    if (is_string($cleanBasePath) && $cleanBasePath !== '') {
+                        $basePaths[] = $cleanBasePath;
+                    }
+                }
+            }
+        }
+        $basePaths = array_values(array_unique($basePaths));
+        usort($basePaths, static fn (string $left, string $right): int => strlen($right) <=> strlen($left));
+
+        foreach ($basePaths as $basePath) {
+            if ($path === $basePath || str_starts_with($path, $basePath . '/')) {
+                $path = substr($path, strlen($basePath));
+                break;
+            }
         }
 
         $path = trim($path, '/');
@@ -26,7 +53,7 @@ final class Router
             $this->notFound();
         }
 
-        $module = isset($segments[0]) ? rawurldecode($segments[0]) : 'dashboard';
+        $module = isset($segments[0]) ? rawurldecode($segments[0]) : 'shop';
         $action = isset($segments[1]) ? rawurldecode($segments[1]) : 'index';
         $id = isset($segments[2]) ? rawurldecode($segments[2]) : null;
 
@@ -60,6 +87,10 @@ final class Router
             || ($id !== null && $method->getNumberOfParameters() === 0 && !$method->isVariadic())
         ) {
             $this->notFound();
+        }
+
+        if (!in_array($controllerClass, self::PUBLIC_CONTROLLERS, true)) {
+            Controller::requireInternalAuth();
         }
 
         $controller = new $controllerClass();

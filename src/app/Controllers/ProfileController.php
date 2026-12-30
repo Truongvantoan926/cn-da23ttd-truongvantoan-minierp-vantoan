@@ -49,7 +49,12 @@ final class ProfileController extends Controller
 
         $fullName = $this->postString('full_name');
         $phone = $this->postString('phone');
-        $profileValues = ['full_name' => trim($fullName), 'phone' => trim($phone)];
+        $email = $this->postString('email');
+        $profileValues = [
+            'full_name' => trim($fullName),
+            'phone' => trim($phone),
+            'email' => trim($email),
+        ];
         $error = $this->validateProfile($profileValues);
         if ($error !== null) {
             $this->renderProfile($error, null, $profile, $profileValues);
@@ -59,7 +64,8 @@ final class ProfileController extends Controller
         $this->userModel->updateProfile(
             (int) $_SESSION['user_id'],
             $profileValues['full_name'],
-            $profileValues['phone'] !== '' ? $profileValues['phone'] : null
+            $profileValues['phone'] !== '' ? $profileValues['phone'] : null,
+            $profileValues['email'] !== '' ? $profileValues['email'] : null
         );
         $_SESSION['profile_success'] = 'Cập nhật thông tin cá nhân thành công.';
         $this->redirect('/profile/index');
@@ -131,12 +137,13 @@ final class ProfileController extends Controller
         $profileValues = $profileValues ?? [
             'full_name' => (string) $profile['full_name'],
             'phone' => (string) $profile['phone'],
+            'email' => (string) ($profile['email'] ?? ''),
         ];
 
         $this->render('profile/index', [
             'csrfToken' => $this->csrfToken(),
             'error' => $error,
-            'pageTitle' => 'Hồ sơ cá nhân - Mini ERP',
+            'pageTitle' => 'Hồ sơ cá nhân - Công ty TNHH Văn Toàn',
             'profile' => $profile,
             'profileValues' => $profileValues,
             'success' => $success,
@@ -164,6 +171,16 @@ final class ProfileController extends Controller
             && preg_match('/\A[0-9+().\s-]{1,30}\z/u', $values['phone']) !== 1
         ) {
             return 'Số điện thoại chỉ được chứa chữ số và các ký tự + ( ) . - hoặc khoảng trắng.';
+        }
+
+        if (
+            $values['email'] !== ''
+            && (
+                strlen($values['email']) > 150
+                || filter_var($values['email'], FILTER_VALIDATE_EMAIL) === false
+            )
+        ) {
+            return 'Địa chỉ email không hợp lệ hoặc vượt quá 150 ký tự.';
         }
 
         return null;

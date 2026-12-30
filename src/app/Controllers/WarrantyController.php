@@ -171,7 +171,7 @@ final class WarrantyController extends Controller
 
         $this->render('inventory/warranties/search', [
             'error' => $error,
-            'pageTitle' => 'Tra cứu bảo hành - Mini ERP',
+            'pageTitle' => 'Tra cứu bảo hành - Công ty TNHH Văn Toàn',
             'searched' => $searched,
             'serial' => $serial,
             'serialNumber' => $serialNumber,
@@ -196,7 +196,7 @@ final class WarrantyController extends Controller
             'csrfToken' => $this->csrfToken(),
             'error' => $error,
             'openAddSerialModal' => $formValues !== null,
-            'pageTitle' => 'Bảo hành & Serial/IMEI - Mini ERP',
+            'pageTitle' => 'Bảo hành & Serial/IMEI - Công ty TNHH Văn Toàn',
             'pagination' => $result['pagination'],
             'products' => $canManage ? (new Product())->findAll() : [],
             'serials' => $result['items'],

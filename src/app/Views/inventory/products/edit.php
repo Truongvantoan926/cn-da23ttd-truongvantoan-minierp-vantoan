@@ -65,8 +65,37 @@
                             <?php endforeach; ?>
                         </select>
                     </div>
+                    <?php for ($slot = 1; $slot <= 4; $slot++): ?>
+                        <div class="col-md-6">
+                            <label for="image_<?= $slot ?>_file" class="form-label">
+                                Ảnh <?= $slot ?><?= $slot === 1 ? ' (ảnh chính)' : '' ?>
+                            </label>
+                            <img
+                                class="img-thumbnail d-block mb-2"
+                                src="<?= htmlspecialchars($currentImages[$slot - 1], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
+                                alt="Ảnh <?= $slot ?> hiện tại"
+                                style="width: 120px; height: 90px; object-fit: cover;"
+                            >
+                            <input
+                                type="file"
+                                class="form-control"
+                                id="image_<?= $slot ?>_file"
+                                name="image_<?= $slot ?>_file"
+                                accept=".jpg,.jpeg,.png,.webp,.svg,image/jpeg,image/png,image/webp,image/svg+xml"
+                            >
+                            <input
+                                type="url"
+                                class="form-control mt-2"
+                                name="image_<?= $slot ?>_url"
+                                value="<?= htmlspecialchars($values['image_' . $slot . '_url'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
+                                maxlength="255"
+                                placeholder="Hoặc nhập URL ảnh https://..."
+                                aria-label="URL ảnh <?= $slot ?>"
+                            >
+                        </div>
+                    <?php endfor; ?>
                     <div class="col-md-6">
-                        <label for="product_images" class="form-label">Thêm ảnh sản phẩm</label>
+                        <label for="product_images" class="form-label">Thêm ảnh bổ sung (tùy chọn)</label>
                         <input
                             type="file"
                             class="form-control"
@@ -75,9 +104,9 @@
                             accept="image/*"
                             multiple
                         >
-                        <div class="form-text">Tối đa 8 ảnh mỗi lần tải lên, mỗi ảnh không quá 5 MB.</div>
+                        <div class="form-text">Tối đa 8 ảnh bổ sung mỗi lần, mỗi ảnh không quá 5 MB.</div>
                         <div class="mt-3">
-                            <div class="form-label">Ảnh hiện tại</div>
+                            <div class="form-label">Ảnh bổ sung hiện tại</div>
                             <?php if ($images === []): ?>
                                 <p class="text-secondary small mb-0">Sản phẩm chưa có ảnh.</p>
                             <?php else: ?>

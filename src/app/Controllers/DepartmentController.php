@@ -37,7 +37,7 @@ final class DepartmentController extends Controller
         $this->render('hr/departments/show', [
             'department' => $department,
             'employees' => $result['items'],
-            'pageTitle' => (string) $department['name'] . ' - Mini ERP',
+            'pageTitle' => (string) $department['name'] . ' - Công ty TNHH Văn Toàn',
             'pagination' => $result['pagination'],
         ]);
     }
@@ -54,13 +54,21 @@ final class DepartmentController extends Controller
         if (!$this->isPostRequest()) {
             http_response_code(405);
             header('Allow: POST');
-            $this->renderForm('create', ['code' => '', 'name' => ''], 'Phương thức gửi yêu cầu không hợp lệ.');
+            $this->renderForm(
+                'create',
+                ['code' => '', 'name' => ''],
+                'Phương thức gửi yêu cầu không hợp lệ.'
+            );
             return;
         }
 
         if (!$this->hasValidCsrfToken()) {
             http_response_code(403);
-            $this->renderForm('create', $this->postedFields(), 'Yêu cầu không hợp lệ hoặc phiên đã hết hạn.');
+            $this->renderForm(
+                'create',
+                $this->postedFields(),
+                'Yêu cầu không hợp lệ hoặc phiên đã hết hạn.'
+            );
             return;
         }
 
@@ -114,7 +122,12 @@ final class DepartmentController extends Controller
 
         if (!$this->hasValidCsrfToken()) {
             http_response_code(403);
-            $this->renderForm('edit', $this->postedFields(), 'Yêu cầu không hợp lệ hoặc phiên đã hết hạn.', $department);
+            $this->renderForm(
+                'edit',
+                $this->postedFields(),
+                'Yêu cầu không hợp lệ hoặc phiên đã hết hạn.',
+                $department
+            );
             return;
         }
 
@@ -156,7 +169,7 @@ final class DepartmentController extends Controller
             'departments' => $result['items'],
             'csrfToken' => $this->csrfToken(),
             'error' => $error,
-            'pageTitle' => 'Phòng ban - Mini ERP',
+            'pageTitle' => 'Phòng ban - Công ty TNHH Văn Toàn',
             'pagination' => $result['pagination'],
         ]);
     }
@@ -171,7 +184,7 @@ final class DepartmentController extends Controller
             'csrfToken' => $this->csrfToken(),
             'department' => $department,
             'error' => $error,
-            'pageTitle' => ($form === 'edit' ? 'Sửa' : 'Thêm') . ' phòng ban - Mini ERP',
+            'pageTitle' => ($form === 'edit' ? 'Sửa' : 'Thêm') . ' phòng ban - Công ty TNHH Văn Toàn',
             'values' => $values,
         ]);
     }

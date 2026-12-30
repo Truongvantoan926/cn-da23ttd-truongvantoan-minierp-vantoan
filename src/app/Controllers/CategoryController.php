@@ -20,7 +20,25 @@ final class CategoryController extends Controller
     {
         $search = $_GET['search'] ?? '';
         $search = is_string($search) ? trim($search) : '';
-        $this->renderIndex(null, $search, $this->requestedPage());
+        $success = $_SESSION['category_success'] ?? null;
+        unset($_SESSION['category_success']);
+        $newCategoryId = filter_var(
+            $_SESSION['new_category_id'] ?? null,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        );
+        unset($_SESSION['new_category_id']);
+        $isAjax = ($_GET['ajax'] ?? null) === '1'
+            || strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest';
+
+        $this->renderIndex(
+            null,
+            $search,
+            $this->requestedPage(),
+            is_string($success) ? $success : null,
+            $newCategoryId === false ? null : $newCategoryId,
+            $isAjax
+        );
     }
 
     public function show(string $id): void
@@ -31,16 +49,11 @@ final class CategoryController extends Controller
             return;
         }
 
-        $result = (new Product())->getPaginatedByCategoryId(
-            $id,
-            $this->requestedPage(),
-            self::ITEMS_PER_PAGE
-        );
+        $products = (new Product())->getByCategoryId($id);
         $this->render('inventory/categories/show', [
             'category' => $category,
-            'pageTitle' => 'Sản phẩm thuộc danh mục ' . (string) $category['name'] . ' - Mini ERP',
-            'pagination' => $result['pagination'],
-            'products' => $result['items'],
+            'pageTitle' => 'Sản phẩm thuộc danh mục ' . (string) $category['name'] . ' - Công ty TNHH Văn Toàn',
+            'products' => $products,
         ]);
     }
 
@@ -77,11 +90,19 @@ final class CategoryController extends Controller
             return;
         }
 
-        (new Category())->insert([
+        $model = new Category();
+        $newCategoryId = $model->create([
             'name' => $values['name'],
             'description' => null,
         ]);
-        $this->redirect('/category/index');
+        if ($newCategoryId < 1) {
+            throw new \RuntimeException('Không thể xác định danh mục vừa tạo.');
+        }
+
+        $_SESSION['category_success'] = 'Thêm danh mục thành công!';
+        $_SESSION['new_category_id'] = $newCategoryId;
+        $lastPage = (int) ceil($model->countAll() / self::ITEMS_PER_PAGE);
+        $this->redirect('/category/index?page=' . max(1, $lastPage));
     }
 
     public function edit(string $id): void
@@ -155,20 +176,43 @@ final class CategoryController extends Controller
         $this->redirect('/category/index');
     }
 
-    private function renderIndex(?string $error = null, string $search = '', int $page = 1): void
-    {
+    private function renderIndex(
+        ?string $error = null,
+        string $search = '',
+        int $page = 1,
+        ?string $success = null,
+        ?int $newCategoryId = null,
+        bool $ajax = false
+    ): void {
         $result = (new Category())->getPaginated($search, $page, self::ITEMS_PER_PAGE);
-        $this->render('inventory/categories/index', [
+        $data = [
             'categories' => $result['items'],
             'canManage' => AuthMiddleware::hasRole(1)
                 || AuthMiddleware::hasRole(2)
                 || AuthMiddleware::hasRole(4),
             'csrfToken' => $this->csrfToken(),
             'error' => $error,
-            'pageTitle' => 'Danh mục - Mini ERP',
+            'pageTitle' => 'Danh mục - Công ty TNHH Văn Toàn',
             'pagination' => $result['pagination'],
             'search' => $search,
-        ]);
+            'success' => $success,
+            'newCategoryId' => $newCategoryId,
+        ];
+        if ($ajax) {
+            header('Content-Type: text/html; charset=UTF-8');
+            $viewsDirectory = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'Views';
+            $paginationViewPath = $viewsDirectory
+                . DIRECTORY_SEPARATOR . 'layouts'
+                . DIRECTORY_SEPARATOR . 'pagination.php';
+            extract($data, EXTR_SKIP);
+            require $viewsDirectory
+                . DIRECTORY_SEPARATOR . 'inventory'
+                . DIRECTORY_SEPARATOR . 'categories'
+                . DIRECTORY_SEPARATOR . '_search_results.php';
+            return;
+        }
+
+        $this->render('inventory/categories/index', $data);
     }
 
     private function renderForm(
@@ -181,7 +225,7 @@ final class CategoryController extends Controller
             'category' => $category,
             'csrfToken' => $this->csrfToken(),
             'error' => $error,
-            'pageTitle' => ($form === 'edit' ? 'Sửa' : 'Thêm') . ' danh mục - Mini ERP',
+            'pageTitle' => ($form === 'edit' ? 'Sửa' : 'Thêm') . ' danh mục - Công ty TNHH Văn Toàn',
             'values' => $values,
         ]);
     }

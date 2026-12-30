@@ -16,13 +16,14 @@
                         <th scope="col">Tên sản phẩm</th>
                         <th scope="col">ĐVT</th>
                         <th scope="col" class="text-end">Giá bán</th>
-                        <th scope="col" class="text-end pe-4">Tồn kho thực tế</th>
+                        <th scope="col" class="text-end">Tồn kho thực tế</th>
+                        <th scope="col" class="text-end pe-4">Thao tác</th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php if ($products === []): ?>
                         <tr>
-                            <td colspan="5" class="text-center text-secondary py-5">
+                            <td colspan="6" class="text-center text-secondary py-5">
                                 Danh mục chưa có sản phẩm nào.
                             </td>
                         </tr>
@@ -37,8 +38,14 @@
                                 <td class="text-end text-nowrap">
                                     <?= \App\Core\CurrencyFormatter::format($product['sale_price']) ?>&nbsp;₫
                                 </td>
+                                <td class="text-end">
+                                    <?= (int) $product['stock_qty'] ?>
+                                </td>
                                 <td class="text-end pe-4">
-                                    <?= number_format((int) $product['stock_qty'], 0, ',', '.') ?>
+                                    <a
+                                        class="btn btn-sm btn-outline-secondary"
+                                        href="<?= BASE_URL ?>/product/show/<?= rawurlencode((string) $product['id']) ?>"
+                                    >Xem</a>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -47,5 +54,4 @@
             </table>
         </div>
     </section>
-<?php require $paginationViewPath; ?>
 </main>

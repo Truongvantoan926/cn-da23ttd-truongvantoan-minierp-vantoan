@@ -1,0 +1,17 @@
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    RewriteRule ^(?:database|src/(?:app|config|database))(?:/|$) - [F,NC,L]
+
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^.+/?$ - [F,L]
+
+    RewriteRule ^src/public(?:/|$) - [L]
+    RewriteRule ^$ index.php [L]
+
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+
+    RewriteRule ^(.+)$ src/public/$1 [QSA,L]
+</IfModule>

@@ -175,7 +175,7 @@ final class EmployeeController extends Controller
             'csrfToken' => $this->csrfToken(),
             'employees' => $result['items'],
             'error' => $error,
-            'pageTitle' => 'Nhân viên - Mini ERP',
+            'pageTitle' => 'Nhân viên - Công ty TNHH Văn Toàn',
             'pagination' => $result['pagination'],
         ]);
     }
@@ -191,7 +191,7 @@ final class EmployeeController extends Controller
             'departments' => (new Department())->findAll(),
             'employee' => $employee,
             'error' => $error,
-            'pageTitle' => ($form === 'edit' ? 'Sửa' : 'Thêm') . ' nhân viên - Mini ERP',
+            'pageTitle' => ($form === 'edit' ? 'Sửa' : 'Thêm') . ' nhân viên - Công ty TNHH Văn Toàn',
             'values' => $values,
         ]);
     }

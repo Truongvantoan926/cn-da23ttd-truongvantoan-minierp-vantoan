@@ -90,6 +90,39 @@
                             maxlength="255"
                         >
                     </div>
+                    <div class="col-md-6">
+                        <label for="bank_name" class="form-label">Tên ngân hàng</label>
+                        <input
+                            type="text"
+                            class="form-control"
+                            id="bank_name"
+                            name="bank_name"
+                            value="<?= htmlspecialchars($values['bank_name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
+                            maxlength="120"
+                        >
+                    </div>
+                    <div class="col-md-6">
+                        <label for="bank_account" class="form-label">Số tài khoản</label>
+                        <input
+                            type="text"
+                            class="form-control"
+                            id="bank_account"
+                            name="bank_account"
+                            value="<?= htmlspecialchars($values['bank_account'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
+                            maxlength="50"
+                        >
+                    </div>
+                    <div class="col-md-6">
+                        <label for="bank_owner" class="form-label">Chủ tài khoản</label>
+                        <input
+                            type="text"
+                            class="form-control"
+                            id="bank_owner"
+                            name="bank_owner"
+                            value="<?= htmlspecialchars($values['bank_owner'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
+                            maxlength="150"
+                        >
+                    </div>
                 </div>
             </div>
             <div class="card-footer bg-white border-0 px-4 pb-4">

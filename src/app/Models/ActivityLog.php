@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Core\Model;
 use InvalidArgumentException;
+use PDO;
 
 final class ActivityLog extends Model
 {
@@ -49,7 +50,8 @@ final class ActivityLog extends Model
         $statement = $this->db->query(
             'SELECT activity_logs.id, activity_logs.user_id, activity_logs.action, '
             . 'activity_logs.description, activity_logs.ip_address, activity_logs.created_at, '
-            . 'COALESCE(employees.full_name, users.username, \'Tài khoản không còn tồn tại\') '
+            . 'COALESCE(employees.full_name, users.full_name, users.username, '
+            . '\'Tài khoản không còn tồn tại\') '
             . 'AS user_name '
             . 'FROM activity_logs '
             . 'LEFT JOIN users ON users.id = activity_logs.user_id '
@@ -61,21 +63,60 @@ final class ActivityLog extends Model
         return $statement->fetchAll();
     }
 
-    public function getPaginated(int $page, int $perPage): array
+    public function getFilterActions(): array
     {
+        $statement = $this->db->query(
+            'SELECT DISTINCT action FROM activity_logs ORDER BY action'
+        );
+
+        return $statement->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    public function getPaginated(
+        int $page,
+        int $perPage,
+        string $keyword = '',
+        string $date = '',
+        string $action = ''
+    ): array {
         $from = ' FROM activity_logs '
             . 'LEFT JOIN users ON users.id = activity_logs.user_id '
             . 'LEFT JOIN employees ON employees.id = users.employee_id';
+        $conditions = [];
+        $parameters = [];
+        $keyword = mb_convert_encoding(trim($keyword), 'UTF-8', 'UTF-8');
+        $action = trim($action);
+
+        if ($keyword !== '') {
+            $conditions[] = 'users.username COLLATE utf8mb4_unicode_ci '
+                . 'LIKE :keyword_actor';
+            $keywordPattern = '%' . $keyword . '%';
+            $parameters[':keyword_actor'] = $keywordPattern;
+        }
+
+        if ($date !== '') {
+            $conditions[] = 'DATE(activity_logs.created_at) = :date';
+            $parameters[':date'] = $date;
+        }
+
+        if ($action !== '') {
+            $conditions[] = 'activity_logs.action = :action';
+            $parameters[':action'] = $action;
+        }
+
+        $where = $conditions === [] ? '' : ' WHERE ' . implode(' AND ', $conditions);
 
         return $this->paginate(
             'SELECT activity_logs.id, activity_logs.user_id, activity_logs.action, '
                 . 'activity_logs.description, activity_logs.ip_address, activity_logs.created_at, '
-                . 'COALESCE(employees.full_name, users.username, \'Tài khoản không còn tồn tại\') '
+                . 'COALESCE(employees.full_name, users.full_name, users.username, '
+                . '\'Tài khoản không còn tồn tại\') '
                 . 'AS user_name'
                 . $from
+                . $where
                 . ' ORDER BY activity_logs.created_at DESC, activity_logs.id DESC',
-            'SELECT COUNT(*)' . $from,
-            [],
+            'SELECT COUNT(*)' . $from . $where,
+            $parameters,
             $page,
             $perPage
         );

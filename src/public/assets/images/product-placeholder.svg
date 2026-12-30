@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900">
+  <rect width="1200" height="900" rx="40" fill="#FAF8F2"/>
+  <rect x="4" y="4" width="1192" height="892" rx="36" fill="none" stroke="#0F4C45" stroke-width="8"/>
+  <path d="M380 575l125-140 92 100 72-76 151 116H380z" fill="#84CC16"/>
+  <circle cx="756" cy="337" r="52" fill="#0F4C45"/>
+  <text x="600" y="700" text-anchor="middle" fill="#0F4C45"
+        font-family="Arial,sans-serif" font-size="44" font-weight="700">VĂN TOÀN</text>
+  <text x="600" y="755" text-anchor="middle" fill="#52615d"
+        font-family="Arial,sans-serif" font-size="28">Ảnh sản phẩm</text>
+</svg>

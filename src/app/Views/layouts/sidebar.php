@@ -20,6 +20,12 @@
         $requestPath = substr($requestPath, strlen(rtrim($basePath, '/')));
     }
     $currentModule = explode('/', trim($requestPath, '/'))[0] ?? 'dashboard';
+    if (
+        $currentModule === 'receipt'
+        && ($_GET['from'] ?? null) === 'admin_customer'
+    ) {
+        $currentModule = 'customer';
+    }
     $isActive = static fn (string $module): bool => $currentModule === $module;
     ?>
     <aside
@@ -27,7 +33,6 @@
         tabindex="-1"
         id="mainSidebar"
         aria-labelledby="mainSidebarLabel"
-        style="width: 260px; max-width: 85vw;"
     >
         <div class="offcanvas-header d-md-none border-bottom">
             <h2 class="offcanvas-title h5 mb-0" id="mainSidebarLabel">Điều hướng</h2>

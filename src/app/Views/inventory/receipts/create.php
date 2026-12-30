@@ -13,7 +13,7 @@
         <?php endif; ?>
 
         <form class="card border-0 shadow-sm" action="<?= BASE_URL ?>/receipt/store" method="POST">
-            <div class="card-body p-4">
+            <div class="card-body p-4 pb-0">
                 <input
                     type="hidden"
                     name="csrf_token"
@@ -78,17 +78,19 @@
                     </div>
                 </div>
 
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                    <h2 class="h5 mb-0">Sản phẩm trong phiếu</h2>
+                <div
+                    class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"
+                    style="margin-bottom: 14px !important; line-height: 1.5;"
+                >
+                    <h2 class="h5" style="line-height: 1.5; margin-bottom: 0.5rem;">Sản phẩm trong phiếu</h2>
                     <button class="btn btn-sm btn-outline-primary" type="button" id="add-item">
-                        <i class="fa-solid fa-plus me-1" aria-hidden="true"></i>
                         Thêm dòng sản phẩm
                     </button>
                 </div>
 
-                <div id="receipt-items" class="vstack gap-3">
+                <div id="receipt-items" class="vstack gap-3 receipt-items-container">
                     <?php foreach ($values['items'] as $index => $item): ?>
-                        <div class="row g-2 align-items-end border rounded p-3 mx-0" data-item-row>
+                        <div class="row g-2 align-items-end mx-0" data-item-row>
                             <div class="col-lg-5">
                                 <label class="form-label">Sản phẩm <span class="text-danger">*</span></label>
                                 <select
@@ -142,16 +144,23 @@
                                     data-remove-item
                                     aria-label="Xóa dòng sản phẩm"
                                 >
-                                    <i class="fa-solid fa-trash" aria-hidden="true"></i>
-                                    <span class="d-lg-none ms-1">Xóa</span>
+                                    Xóa
                                 </button>
                             </div>
                         </div>
                     <?php endforeach; ?>
                 </div>
 
+                <div
+                    class="d-flex justify-content-end align-items-center gap-4 flex-wrap"
+                    style="margin-top: 12px; padding: 12px 16px; border-radius: 10px; border: 1px solid #E5E7EB; background-color: #FAF8F2;"
+                >
+                    <div>Tổng số lượng: <strong id="receipt-total-qty" style="color: #0F4C45;">0</strong></div>
+                    <div>Tổng tiền: <strong id="receipt-total-amount" style="color: #0F4C45; font-size: 1.15rem;">0 đ</strong></div>
+                </div>
+
                 <template id="receipt-item-template">
-                    <div class="row g-2 align-items-end border rounded p-3 mx-0" data-item-row>
+                    <div class="row g-2 align-items-end mx-0" data-item-row>
                         <div class="col-lg-5">
                             <label class="form-label">Sản phẩm <span class="text-danger">*</span></label>
                             <select
@@ -202,14 +211,13 @@
                                 data-remove-item
                                 aria-label="Xóa dòng sản phẩm"
                             >
-                                <i class="fa-solid fa-trash" aria-hidden="true"></i>
-                                <span class="d-lg-none ms-1">Xóa</span>
+                                Xóa
                             </button>
                         </div>
                     </div>
                 </template>
 
-                <div class="mt-4">
+                <div class="mt-4 mb-4">
                     <label for="note" class="form-label">Ghi chú</label>
                     <textarea
                         class="form-control"
@@ -220,10 +228,9 @@
                     ><?= htmlspecialchars($values['note'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></textarea>
                 </div>
             </div>
-            <div class="card-footer bg-white border-0 px-4 pb-4">
+            <div class="card-footer bg-white border-0 px-4 pb-4 pt-0">
                 <a class="btn btn-outline-secondary" href="<?= BASE_URL ?>/receipt/index">Hủy</a>
                 <button type="submit" class="btn btn-primary ms-2">
-                    <i class="fa-solid fa-floppy-disk me-2" aria-hidden="true"></i>
                     Lưu phiếu và cập nhật tồn kho
                 </button>
             </div>
@@ -239,6 +246,25 @@
     const itemTemplate = document.getElementById('receipt-item-template');
     const addItemButton = document.getElementById('add-item');
     let nextItemIndex = <?= count($values['items']) ?>;
+
+    const updateReceiptTotals = () => {
+        let totalQty = 0;
+        let totalAmount = 0;
+
+        itemContainer.querySelectorAll('[data-item-row]').forEach((row) => {
+            const qtyInput = row.querySelector('[name$="[qty]"]');
+            const priceInput = row.querySelector('[data-item-price]');
+            const qty = Math.max(0, parseInt(qtyInput.value, 10) || 0);
+            const price = Math.max(0, parseFloat(priceInput.value) || 0);
+
+            totalQty += qty;
+            totalAmount += qty * price;
+        });
+
+        document.getElementById('receipt-total-qty').textContent = String(totalQty);
+        document.getElementById('receipt-total-amount').textContent =
+            Math.round(totalAmount).toLocaleString('vi-VN') + ' đ';
+    };
 
     const filterPartners = (resetSelection) => {
         Array.from(partnerSelect.querySelectorAll('optgroup[data-type]')).forEach((group) => {
@@ -272,12 +298,26 @@
         itemContainer.querySelectorAll('[data-item-row]').forEach((row) => {
             setSuggestedPrice(row);
         });
+        updateReceiptTotals();
     });
 
     itemContainer.addEventListener('change', (event) => {
         if (event.target.matches('[data-product-select]')) {
             const row = event.target.closest('[data-item-row]');
             setSuggestedPrice(row);
+            updateReceiptTotals();
+        }
+    });
+
+    itemContainer.addEventListener('input', (event) => {
+        if (event.target.matches('[name$="[qty]"], [data-item-price]')) {
+            updateReceiptTotals();
+        }
+    });
+
+    itemContainer.addEventListener('change', (event) => {
+        if (event.target.matches('[name$="[qty]"], [data-item-price]')) {
+            updateReceiptTotals();
         }
     });
 
@@ -293,17 +333,21 @@
             row.querySelector('[data-product-select]').value = '';
             row.querySelector('[name$=\"[qty]\"]').value = '';
             row.querySelector('[data-item-price]').value = '';
+            updateReceiptTotals();
             return;
         }
 
         row.remove();
+        updateReceiptTotals();
     });
 
     addItemButton.addEventListener('click', () => {
         const html = itemTemplate.innerHTML.replace(/__INDEX__/g, String(nextItemIndex++));
         itemContainer.insertAdjacentHTML('beforeend', html);
+        updateReceiptTotals();
     });
 
     filterPartners(false);
+    document.addEventListener('DOMContentLoaded', updateReceiptTotals);
 })();
 </script>

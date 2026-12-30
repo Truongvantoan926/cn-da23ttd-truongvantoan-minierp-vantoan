@@ -21,6 +21,17 @@ final class User extends Model
         return $statement->fetch(PDO::FETCH_ASSOC);
     }
 
+    public function findByEmail(string $email): array|false
+    {
+        $statement = $this->db->prepare(
+            'SELECT * FROM users WHERE LOWER(email) = LOWER(:email) LIMIT 2'
+        );
+        $statement->execute(['email' => $email]);
+        $matches = $statement->fetchAll(PDO::FETCH_ASSOC);
+
+        return count($matches) === 1 ? $matches[0] : false;
+    }
+
     public function findLowestPrivilegeRoleId(): ?int
     {
         $roleId = $this->db->query(
@@ -35,26 +46,46 @@ final class User extends Model
         string $passwordHash,
         string $fullName,
         ?string $phone,
+        ?string $email,
         int $roleId
     ): string {
         return $this->insert([
             'username' => $username,
             'full_name' => $fullName,
             'phone' => $phone,
+            'email' => $email,
             'password_hash' => $passwordHash,
             'role_id' => $roleId,
         ]);
     }
 
-    public function getAccountsWithRoles(): array
+    public function getAccountsWithRoles(string $search = '', ?int $roleId = null): array
     {
-        $statement = $this->db->query(
-            'SELECT users.id, users.username, users.full_name, users.phone, '
+        $sql = 'SELECT users.id, users.username, users.full_name, users.phone, users.email, '
             . 'users.role_id, roles.name AS role_name '
             . 'FROM users '
             . 'INNER JOIN roles ON roles.id = users.role_id '
-            . 'ORDER BY users.username ASC, users.id ASC'
-        );
+            . 'WHERE 1 = 1';
+        $parameters = [];
+
+        if ($search !== '') {
+            $sql .= ' AND (users.username LIKE :username_search '
+                . 'OR users.full_name LIKE :full_name_search '
+                . 'OR users.email LIKE :email_search)';
+            $searchPattern = '%' . $search . '%';
+            $parameters['username_search'] = $searchPattern;
+            $parameters['full_name_search'] = $searchPattern;
+            $parameters['email_search'] = $searchPattern;
+        }
+
+        if ($roleId !== null) {
+            $sql .= ' AND users.role_id = :role_id';
+            $parameters['role_id'] = $roleId;
+        }
+
+        $sql .= ' ORDER BY users.username ASC, users.id ASC';
+        $statement = $this->db->prepare($sql);
+        $statement->execute($parameters);
 
         return $statement->fetchAll(PDO::FETCH_ASSOC);
     }
@@ -71,7 +102,7 @@ final class User extends Model
     public function findAccountWithRoleById(int $userId): ?array
     {
         $statement = $this->db->prepare(
-            'SELECT users.id, users.username, users.role_id, roles.name AS role_name '
+            'SELECT users.id, users.username, users.email, users.role_id, roles.name AS role_name '
             . 'FROM users '
             . 'INNER JOIN roles ON roles.id = users.role_id '
             . 'WHERE users.id = :user_id LIMIT 1'
@@ -92,13 +123,14 @@ final class User extends Model
         return (int) $statement->fetchColumn();
     }
 
-    public function updateRole(int $userId, int $roleId): int
+    public function updateRoleAndRecoveryEmail(int $userId, int $roleId, ?string $email): int
     {
         $statement = $this->db->prepare(
-            'UPDATE users SET role_id = :role_id WHERE id = :user_id'
+            'UPDATE users SET role_id = :role_id, email = :email WHERE id = :user_id'
         );
         $statement->execute([
             'role_id' => $roleId,
+            'email' => $email,
             'user_id' => $userId,
         ]);
 
@@ -127,7 +159,7 @@ final class User extends Model
     public function getProfileById(int $userId): ?array
     {
         $statement = $this->db->prepare(
-            'SELECT users.id, users.username, users.role_id, users.employee_id, '
+            'SELECT users.id, users.username, users.email, users.role_id, users.employee_id, '
             . 'COALESCE(NULLIF(employees.full_name, \'\'), NULLIF(users.full_name, \'\'), users.username) '
             . 'AS full_name, '
             . 'COALESCE(NULLIF(employees.phone, \'\'), users.phone, \'\') AS phone, '
@@ -143,18 +175,19 @@ final class User extends Model
         return $profile === false ? null : $profile;
     }
 
-    public function updateProfile(int $userId, string $fullName, ?string $phone): int
+    public function updateProfile(int $userId, string $fullName, ?string $phone, ?string $email): int
     {
         $statement = $this->db->prepare(
             'UPDATE users '
             . 'LEFT JOIN employees ON employees.id = users.employee_id '
-            . 'SET users.full_name = :user_full_name, users.phone = :user_phone, '
+            . 'SET users.full_name = :user_full_name, users.phone = :user_phone, users.email = :email, '
             . 'employees.full_name = :employee_full_name, employees.phone = :employee_phone '
             . 'WHERE users.id = :user_id'
         );
         $statement->execute([
             'user_full_name' => $fullName,
             'user_phone' => $phone,
+            'email' => $email,
             'employee_full_name' => $fullName,
             'employee_phone' => $phone,
             'user_id' => $userId,

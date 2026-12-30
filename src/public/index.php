@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-define('BASE_URL', '/mini-erp/src/public');
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'config.php';
 
 spl_autoload_register(static function (string $class): void {
     $prefix = 'App\\';
@@ -26,7 +26,7 @@ spl_autoload_register(static function (string $class): void {
 ini_set('session.use_strict_mode', '1');
 session_set_cookie_params([
     'httponly' => true,
-    'secure' => !empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off',
+    'secure' => APP_HTTPS,
     'samesite' => 'Lax',
 ]);
 

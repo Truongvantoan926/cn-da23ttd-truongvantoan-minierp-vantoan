@@ -192,7 +192,6 @@ final class SupplierController extends Controller
             'name' => '',
             'phone' => '',
             'email' => '',
-            'address' => '',
             'tax_code' => '',
         ];
     }
@@ -210,13 +209,13 @@ final class SupplierController extends Controller
 
     private function formValues(array $supplier): array
     {
-        $values = [];
-        foreach (array_keys($this->emptyValues()) as $field) {
-            $value = $supplier[$field] ?? '';
-            $values[$field] = $value === null ? '' : (string) $value;
-        }
-
-        return $values;
+        return [
+            'code' => (string) ($supplier['code'] ?? ''),
+            'name' => (string) ($supplier['name'] ?? ''),
+            'phone' => (string) ($supplier['phone'] ?? ''),
+            'email' => (string) ($supplier['email'] ?? ''),
+            'tax_code' => (string) ($supplier['tax_code'] ?? ''),
+        ];
     }
 
     private function validateFields(array $values): ?string
@@ -240,10 +239,6 @@ final class SupplierController extends Controller
             return 'Email không hợp lệ.';
         }
 
-        if (!$this->hasOptionalTextLength($values['address'], 255)) {
-            return 'Địa chỉ không được vượt quá 255 ký tự.';
-        }
-
         if (!$this->hasOptionalTextLength($values['tax_code'], 40)) {
             return 'Mã số thuế không được vượt quá 40 ký tự.';
         }
@@ -258,7 +253,6 @@ final class SupplierController extends Controller
             'name' => $values['name'],
             'phone' => $values['phone'] !== '' ? $values['phone'] : null,
             'email' => $values['email'] !== '' ? $values['email'] : null,
-            'address' => $values['address'] !== '' ? $values['address'] : null,
             'tax_code' => $values['tax_code'] !== '' ? $values['tax_code'] : null,
         ];
     }

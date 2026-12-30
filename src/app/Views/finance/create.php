@@ -1,5 +1,5 @@
 <main class="container flex-grow-1 py-4 py-lg-5">
-    <div class="mx-auto" style="max-width: 760px;">
+    <div class="mx-auto" style="max-width: 900px;">
         <div class="mb-4">
             <a class="btn btn-secondary btn-sm" href="<?= BASE_URL ?>/finance/index">Quay lại danh sách</a>
             <h1 class="h3 mt-3 mb-1">Lập phiếu Thu/Chi</h1>
@@ -29,16 +29,19 @@
                         </select>
                     </div>
                     <div class="col-md-6">
-                        <label for="category" class="form-label">Danh mục <span class="text-danger">*</span></label>
+                        <label for="category" class="form-label">Khoản mục thu/chi <span class="text-danger">*</span></label>
                         <input
                             type="text"
                             class="form-control"
                             id="category"
                             name="category"
                             value="<?= htmlspecialchars($values['category'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
+                            list="finance-category-suggestions"
                             maxlength="100"
+                            placeholder="Ví dụ: Góp vốn, Lương nhân viên, Điện nước &amp; Internet..."
                             required
                         >
+                        <datalist id="finance-category-suggestions"></datalist>
                     </div>
                     <div class="col-md-6">
                         <label for="amount" class="form-label">Số tiền (VND) <span class="text-danger">*</span></label>
@@ -53,6 +56,7 @@
                             step="0.01"
                             required
                         >
+                        <div id="amount-preview" class="form-text" style="color: #0F4C45;" aria-live="polite"></div>
                     </div>
                     <div class="col-md-6">
                         <label for="payment_method" class="form-label">Hình thức thanh toán <span class="text-danger">*</span></label>
@@ -78,25 +82,84 @@
                             required
                         >
                     </div>
+                    <div class="col-md-6">
+                        <label for="employee_id" class="form-label">Nhân viên thực hiện</label>
+                        <select class="form-select" id="employee_id" name="employee_id">
+                            <option value="">Không chọn</option>
+                            <?php foreach ($employees as $employee): ?>
+                                <?php
+                                $employeeCode = (string) ($employee['code'] ?? $employee['employee_code'] ?? '');
+                                $employeeName = trim((string) ($employee['full_name'] ?? ''));
+                                if ($employeeName === '') {
+                                    $employeeName = (string) ($employee['name'] ?? '');
+                                }
+                                ?>
+                                <option
+                                    value="<?= htmlspecialchars((string) $employee['id'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
+                                    <?= $values['employee_id'] === (string) $employee['id'] ? 'selected' : '' ?>
+                                >
+                                    <?= htmlspecialchars(
+                                        ($employeeCode !== '' ? $employeeCode . ' - ' : '') . $employeeName,
+                                        ENT_QUOTES | ENT_SUBSTITUTE,
+                                        'UTF-8'
+                                    ) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
                     <div class="col-12">
-                        <label for="note" class="form-label">Ghi chú</label>
+                        <label for="description" class="form-label">Nội dung / Diễn giải</label>
                         <textarea
                             class="form-control"
-                            id="note"
-                            name="note"
+                            id="description"
+                            name="description"
                             rows="4"
-                            maxlength="5000"
-                        ><?= htmlspecialchars($values['note'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></textarea>
+                            maxlength="255"
+                            placeholder="Ghi rõ người nộp/nhận tiền hoặc nội dung chi tiết."
+                        ><?= htmlspecialchars($values['description'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></textarea>
                     </div>
                 </div>
             </div>
             <div class="card-footer bg-white border-0 px-4 pb-4">
                 <a class="btn btn-outline-secondary" href="<?= BASE_URL ?>/finance/index">Hủy</a>
                 <button type="submit" class="btn btn-primary ms-2">
-                    <i class="fa-solid fa-floppy-disk me-2" aria-hidden="true"></i>
                     Lưu giao dịch
                 </button>
             </div>
         </form>
     </div>
 </main>
+
+<script>
+(() => {
+    const typeSelect = document.getElementById('type');
+    const categorySuggestions = document.getElementById('finance-category-suggestions');
+    const amountInput = document.getElementById('amount');
+    const amountPreview = document.getElementById('amount-preview');
+    const suggestionsByType = {
+        income: ['Góp vốn kinh doanh', 'Thu hồi công nợ', 'Thu hoàn tiền nhà cung cấp', 'Thu khác'],
+        expense: ['Lương nhân viên', 'Thuê mặt bằng', 'Điện nước & Internet', 'Chi phí vận hành', 'Văn phòng phẩm', 'Chi khác'],
+    };
+
+    const updateCategorySuggestions = () => {
+        categorySuggestions.replaceChildren();
+        suggestionsByType[typeSelect.value].forEach((category) => {
+            const option = document.createElement('option');
+            option.value = category;
+            categorySuggestions.appendChild(option);
+        });
+    };
+
+    const updateAmountPreview = () => {
+        const amount = Number(amountInput.value);
+        amountPreview.textContent = Number.isFinite(amount) && amount > 0
+            ? 'Số tiền bằng số định dạng: ' + amount.toLocaleString('vi-VN') + ' đ'
+            : '';
+    };
+
+    typeSelect.addEventListener('change', updateCategorySuggestions);
+    amountInput.addEventListener('input', updateAmountPreview);
+    updateCategorySuggestions();
+    updateAmountPreview();
+})();
+</script>

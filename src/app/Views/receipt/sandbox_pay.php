@@ -49,8 +49,12 @@ $escape = static fn (mixed $value): string => htmlspecialchars(
                     <div class="sandbox-payment-amount text-primary">
                         <?= \App\Core\CurrencyFormatter::format($receipt['total_amount']) ?>&nbsp;₫
                     </div>
-                    <span class="badge <?= $receipt['payment_status'] === 'paid' ? 'text-bg-success' : 'text-bg-warning' ?>">
-                        <?= $receipt['payment_status'] === 'paid' ? 'ĐÃ THANH TOÁN' : 'CHỜ CHUYỂN KHOẢN' ?>
+                    <span class="badge <?= $receipt['payment_status'] === 'paid'
+                        ? 'text-bg-success'
+                        : ($receipt['payment_status'] === 'cancelled' ? 'text-bg-secondary' : 'text-bg-warning') ?>">
+                        <?= $receipt['payment_status'] === 'paid'
+                            ? 'ĐÃ THANH TOÁN'
+                            : ($receipt['payment_status'] === 'cancelled' ? 'ĐÃ HỦY' : 'CHỜ CHUYỂN KHOẢN') ?>
                     </span>
                 </div>
 
@@ -58,7 +62,7 @@ $escape = static fn (mixed $value): string => htmlspecialchars(
                     <dt class="col-5">Ngân hàng</dt>
                     <dd class="col-7">Vietcombank</dd>
                     <dt class="col-5">Người nhận</dt>
-                    <dd class="col-7">CONG TY MINI ERP</dd>
+                    <dd class="col-7">CONG TY TNHH VAN TOAN</dd>
                     <dt class="col-5">Số tài khoản</dt>
                     <dd class="col-7">0123456789</dd>
                     <dt class="col-5">Mã hóa đơn</dt>
@@ -84,9 +88,15 @@ $escape = static fn (mixed $value): string => htmlspecialchars(
                     </form>
                 <?php endif; ?>
 
-                <a class="btn btn-link text-decoration-none w-100 mt-2" href="<?= BASE_URL ?>/receipt/invoice/<?= rawurlencode((string) $receipt['id']) ?>">
-                    Quay lại hóa đơn
-                </a>
+                <?php if (!empty($_SESSION['user_id'])): ?>
+                    <a class="btn btn-link text-decoration-none w-100 mt-2" href="<?= BASE_URL ?>/receipt/invoice/<?= rawurlencode((string) $receipt['id']) ?>">
+                        Quay lại hóa đơn
+                    </a>
+                <?php else: ?>
+                    <a class="btn btn-link text-decoration-none w-100 mt-2" href="<?= BASE_URL ?>/shop/orderDetail/<?= rawurlencode((string) $receipt['id']) ?>">
+                        Quay lại chi tiết đơn hàng
+                    </a>
+                <?php endif; ?>
             </div>
         </div>
     </section>

@@ -78,11 +78,12 @@ $escape = static fn (mixed $value): string => htmlspecialchars(
 $isInbound = $receipt['type'] === 'IN';
 $paymentBank = $isInbound ? ($receipt['partner_bank_name'] ?? null) : 'Vietcombank';
 $paymentAccount = $isInbound ? ($receipt['partner_bank_account'] ?? null) : '0123456789';
-$paymentHolder = $isInbound ? ($receipt['partner_account_holder'] ?? null) : 'CONG TY MINI ERP';
+$paymentHolder = $isInbound ? ($receipt['partner_account_holder'] ?? null) : 'CONG TY TNHH VAN TOAN';
 $sandboxPaymentUrl = isset($sandboxPaymentUrl) && is_string($sandboxPaymentUrl)
     ? $sandboxPaymentUrl
     : null;
 $isPending = $receipt['payment_status'] === 'pending';
+$isCancelled = $receipt['payment_status'] === 'cancelled';
 $bankName = trim((string) ($paymentBank ?? ''));
 $bankAliases = [
     'vietcombank' => 'VCB',
@@ -128,15 +129,49 @@ $statusUrl = rtrim(BASE_URL, '/') . '/receipt/checkPaymentStatus/'
 
 <main class="container-fluid flex-grow-1 py-4">
     <div class="no-print d-flex justify-content-between align-items-center gap-3 mb-3">
-        <a class="btn btn-link text-decoration-none" href="<?= BASE_URL ?>/receipt/index">Quay lại danh sách</a>
-        <button class="btn btn-primary" type="button" onclick="window.print()">In hóa đơn</button>
+        <a class="btn btn-link text-decoration-none" href="<?= $escape($returnUrl) ?>">Quay lại</a>
+        <div class="d-flex align-items-center flex-wrap justify-content-end gap-2">
+            <?php if (isset($emailNotice) && is_array($emailNotice)): ?>
+                <div class="alert <?= $emailNotice['success'] ? 'alert-success' : 'alert-danger' ?> mb-0" role="status">
+                    <?= $escape($emailNotice['message']) ?>
+                </div>
+            <?php endif; ?>
+            <span class="small text-secondary">
+                Email đối tác: <?= $escape($receipt['partner_email'] ?? 'Chưa có') ?>
+            </span>
+            <?php if (
+                !empty($canSendEmail)
+                && filter_var((string) ($receipt['partner_email'] ?? ''), FILTER_VALIDATE_EMAIL) !== false
+            ): ?>
+                <form
+                    action="<?= BASE_URL ?>/receipt/sendEmail/<?= rawurlencode((string) $receipt['id']) ?>"
+                    method="POST"
+                >
+                    <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+                    <input
+                        type="hidden"
+                        name="recipient_email"
+                        value="<?= $escape($receipt['partner_email']) ?>"
+                    >
+                    <button class="btn btn-outline-primary btn-sm" type="submit">
+                        Gửi Gmail cho đối tác
+                    </button>
+                </form>
+            <?php endif; ?>
+            <button class="btn btn-primary" type="button" onclick="window.print()">In hóa đơn</button>
+        </div>
     </div>
 
     <article class="print-document shadow-sm mt-4 pt-2">
         <header class="d-flex justify-content-between align-items-start border-bottom pb-3 mb-4">
             <div>
-                <div class="h5 fw-bold mb-1"><?= $isInbound ? 'NHÀ CUNG CẤP' : 'CÔNG TY MINI ERP' ?></div>
-                <div class="text-secondary"><?= $isInbound ? $escape($receipt['partner_name']) : 'Hóa đơn bán hàng / Phiếu thanh toán' ?></div>
+                <?php
+                $brandVariant = 'light';
+                $brandContext = 'print';
+                require dirname(__DIR__) . '/partials/brand_logo.php';
+                unset($brandVariant, $brandContext);
+                ?>
+                <div class="text-secondary mt-2"><?= $isInbound ? $escape($receipt['partner_name']) : 'Hóa đơn bán hàng / Phiếu thanh toán' ?></div>
             </div>
             <div class="text-end">
                 <h1 class="h3 fw-bold mb-1">HÓA ĐƠN THANH TOÁN</h1>
@@ -152,6 +187,8 @@ $statusUrl = rtrim(BASE_URL, '/') . '/receipt/checkPaymentStatus/'
                 <?php if (!empty($receipt['paid_at'])): ?>
                     <span class="ms-2">Thời gian: <?= $escape($receipt['paid_at']) ?></span>
                 <?php endif; ?>
+            <?php elseif ($isCancelled): ?>
+                <span id="payment-status-badge" class="badge text-bg-secondary">ĐÃ HỦY</span>
             <?php else: ?>
                 <span id="payment-status-badge" class="badge text-bg-warning">CHỜ CHUYỂN KHOẢN</span>
                 <span id="payment-paid-at" class="ms-2 d-none"></span>
@@ -194,7 +231,7 @@ $statusUrl = rtrim(BASE_URL, '/') . '/receipt/checkPaymentStatus/'
                             <td><?= $escape($item['sku']) ?></td>
                             <td><?= $escape($item['product_name']) ?></td>
                             <td><?= $escape($item['unit']) ?></td>
-                            <td class="text-end"><?= number_format((int) $item['qty'], 0, ',', '.') ?></td>
+                            <td class="text-end"><?= (int) $item['qty'] ?></td>
                             <td class="text-end text-nowrap"><?= \App\Core\CurrencyFormatter::format($item['price']) ?> ₫</td>
                             <td class="text-end text-nowrap"><?= \App\Core\CurrencyFormatter::format($item['total']) ?> ₫</td>
                         </tr>
@@ -219,7 +256,11 @@ $statusUrl = rtrim(BASE_URL, '/') . '/receipt/checkPaymentStatus/'
                     <div>Nội dung chuyển khoản: <?= $escape($addInfo) ?></div>
                 </div>
                 <div class="text-center">
-                    <?php if ($canGenerateQr): ?>
+                    <?php if ($isCancelled): ?>
+                        <div class="border rounded p-3 text-secondary">
+                            Phiếu đã bị hủy; không thể thanh toán lại.
+                        </div>
+                    <?php elseif ($canGenerateQr): ?>
                         <img
                             class="qr-code-image border rounded p-1"
                             id="payment-qr"
@@ -287,6 +328,18 @@ $statusUrl = rtrim(BASE_URL, '/') . '/receipt/checkPaymentStatus/'
                     }
 
                     const result = await response.json();
+                    if (result.payment_status === 'cancelled') {
+                        badge.className = 'badge text-bg-secondary';
+                        badge.textContent = 'ĐÃ HỦY';
+                        if (qr) {
+                            qr.classList.add('d-none');
+                        }
+                        if (sandboxLink) {
+                            sandboxLink.classList.add('d-none');
+                        }
+                        window.clearInterval(pollingTimer);
+                        return;
+                    }
                     if (result.payment_status !== 'paid') {
                         return;
                     }

@@ -69,17 +69,6 @@
                         >
                     </div>
                     <div class="col-md-6">
-                        <label for="address" class="form-label">Địa chỉ</label>
-                        <input
-                            type="text"
-                            class="form-control"
-                            id="address"
-                            name="address"
-                            value="<?= htmlspecialchars($values['address'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
-                            maxlength="255"
-                        >
-                    </div>
-                    <div class="col-md-6">
                         <label for="tax_code" class="form-label">Mã số thuế</label>
                         <input
                             type="text"

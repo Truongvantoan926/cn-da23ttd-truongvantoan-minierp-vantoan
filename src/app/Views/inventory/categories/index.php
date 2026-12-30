@@ -1,4 +1,14 @@
 <main class="container-fluid flex-grow-1 p-4 p-lg-5">
+    <style>
+        .new-category-row > td {
+            background: #F4F7E9 !important;
+        }
+
+        .new-category-row > td:first-child {
+            border-left: 4px solid #84CC16;
+        }
+    </style>
+
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
         <div>
             <h1 class="h3 mb-1">Danh mục sản phẩm</h1>
@@ -18,7 +28,13 @@
         </div>
     <?php endif; ?>
 
-    <form class="row g-2 mb-3" action="<?= BASE_URL ?>/category/index" method="GET">
+    <?php if (isset($success) && is_string($success) && $success !== ''): ?>
+        <div class="alert alert-success" role="status">
+            <?= htmlspecialchars($success, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
+        </div>
+    <?php endif; ?>
+
+    <form class="row g-2 mb-3" id="category-search-form" action="<?= BASE_URL ?>/category/index" method="GET">
         <div class="col-sm-8 col-md-6 col-lg-4">
             <label class="visually-hidden" for="category-search">Tìm danh mục theo tên</label>
             <input
@@ -31,12 +47,17 @@
             >
         </div>
         <div class="col-auto">
-            <button class="btn btn-outline-primary" type="submit">
+            <button
+                class="btn text-white"
+                type="submit"
+                style="background-color:#0b4a3f;border-color:#0b4a3f;padding:.375rem .75rem;width:auto;"
+            >
                 <i class="fa-solid fa-magnifying-glass me-2" aria-hidden="true"></i>
                 Tìm kiếm
             </button>
         </div>
     </form>
+    <div class="alert alert-danger d-none" id="category-search-error" role="alert"></div>
 
     <div class="card border-0 shadow-sm">
         <div class="table-responsive">
@@ -45,67 +66,160 @@
                     <tr>
                         <th scope="col" class="ps-4">#</th>
                         <th scope="col">Tên danh mục</th>
+                        <th scope="col" class="text-end">Số lượng sản phẩm</th>
                         <th scope="col" class="text-end pe-4">Thao tác</th>
                     </tr>
                 </thead>
-                <tbody>
-                    <?php if ($categories === []): ?>
-                        <tr>
-                            <td colspan="3" class="text-center text-secondary py-5">
-                                <?= $search === '' ? 'Chưa có danh mục nào.' : 'Không tìm thấy danh mục phù hợp.' ?>
-                            </td>
-                        </tr>
-                    <?php else: ?>
-                        <?php foreach ($categories as $category): ?>
-                            <tr>
-                                <td class="ps-4 text-secondary">
-                                    <?= htmlspecialchars((string) $category['id'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
-                                </td>
-                                <td class="fw-semibold">
-                                    <?= htmlspecialchars((string) $category['name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
-                                </td>
-                                <td class="text-end pe-4 text-nowrap">
-                                    <a
-                                        class="btn btn-sm btn-outline-secondary me-1"
-                                        href="<?= BASE_URL ?>/category/show/<?= rawurlencode((string) $category['id']) ?>"
-                                        aria-label="Xem danh mục <?= htmlspecialchars((string) $category['name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
-                                    >
-                                        <i class="fa-solid fa-eye" aria-hidden="true"></i>
-                                        <span class="d-none d-md-inline ms-1">Xem</span>
-                                    </a>
-                                    <?php if ($canManage): ?>
-                                    <a
-                                        class="btn btn-sm btn-outline-primary me-1"
-                                        href="<?= BASE_URL ?>/category/edit/<?= rawurlencode((string) $category['id']) ?>"
-                                        aria-label="Sửa danh mục <?= htmlspecialchars((string) $category['name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
-                                    >
-                                        <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
-                                        <span class="d-none d-md-inline ms-1">Sửa</span>
-                                    </a>
-                                    <form
-                                        class="d-inline"
-                                        action="<?= BASE_URL ?>/category/delete/<?= rawurlencode((string) $category['id']) ?>"
-                                        method="POST"
-                                        onsubmit="return confirm('Bạn có chắc chắn muốn xóa danh mục này?');"
-                                    >
-                                        <input
-                                            type="hidden"
-                                            name="csrf_token"
-                                            value="<?= htmlspecialchars($csrfToken, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
-                                        >
-                                        <button type="submit" class="btn btn-sm btn-outline-danger">
-                                            <i class="fa-solid fa-trash" aria-hidden="true"></i>
-                                            <span class="d-none d-md-inline ms-1">Xóa</span>
-                                        </button>
-                                    </form>
-                                    <?php endif; ?>
-                                </td>
-                            </tr>
-                        <?php endforeach; ?>
-                    <?php endif; ?>
-                </tbody>
+                <?php require __DIR__ . '/_table_body.php'; ?>
             </table>
         </div>
     </div>
-<?php require $paginationViewPath; ?>
+    <div id="category-pagination">
+        <?php require $paginationViewPath; ?>
+    </div>
 </main>
+
+<script>
+(() => {
+    const form = document.getElementById('category-search-form');
+    const input = document.getElementById('category-search');
+    const error = document.getElementById('category-search-error');
+    let body = document.getElementById('category-table-body');
+    const pagination = document.getElementById('category-pagination');
+    const endpoint = <?= json_encode(
+        rtrim(BASE_URL, '/') . '/category/index',
+        JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+    ) ?>;
+    let debounceTimer;
+    let activeRequest;
+
+    const normalize = (value) => value
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[đĐ]/g, 'd')
+        .toLowerCase();
+
+    const filterCategoryRows = () => {
+        const keyword = normalize(input.value.trim());
+        const rows = Array.from(body.querySelectorAll('[data-category-row]'));
+        let visibleCount = 0;
+
+        rows.forEach((row) => {
+            const matches = keyword === ''
+                || normalize(row.dataset.categoryName || '').startsWith(keyword);
+            row.hidden = !matches;
+            if (matches) {
+                row.querySelector('[data-category-number]').textContent = String(++visibleCount);
+            }
+        });
+
+        let emptyRow = body.querySelector('[data-category-empty-row]');
+        if (visibleCount === 0 && rows.length > 0) {
+            if (!emptyRow) {
+                emptyRow = document.createElement('tr');
+                emptyRow.dataset.categoryEmptyRow = '';
+                const cell = document.createElement('td');
+                cell.colSpan = 4;
+                cell.className = 'text-center text-secondary py-5';
+                emptyRow.appendChild(cell);
+                body.appendChild(emptyRow);
+            }
+            emptyRow.querySelector('td').textContent = 'Không tìm thấy danh mục phù hợp.';
+            emptyRow.hidden = false;
+        } else if (emptyRow && rows.length > 0) {
+            emptyRow.hidden = true;
+        }
+    };
+
+    const searchUrl = (page = 1) => {
+        const url = new URL(endpoint, window.location.origin);
+        const parameters = new URLSearchParams();
+        const keyword = input.value.trim();
+        if (keyword !== '') {
+            parameters.set('search', keyword);
+        }
+        if (page > 1) {
+            parameters.set('page', String(page));
+        }
+        parameters.set('ajax', '1');
+        url.search = parameters.toString();
+        return url;
+    };
+
+    const updateAddress = (url) => {
+        const address = new URL(url.href);
+        address.searchParams.delete('ajax');
+        if (address.searchParams.get('search') === '') {
+            address.searchParams.delete('search');
+        }
+        window.history.replaceState(null, '', address.pathname + address.search);
+    };
+
+    const loadResults = async (url) => {
+        if (activeRequest) {
+            activeRequest.abort();
+        }
+        activeRequest = new AbortController();
+        error.classList.add('d-none');
+
+        try {
+            const response = await fetch(url.href, {
+                credentials: 'same-origin',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                signal: activeRequest.signal
+            });
+            if (!response.ok) {
+                throw new Error(`Tải danh sách danh mục thất bại (${response.status}).`);
+            }
+
+            const html = await response.text();
+            const documentFragment = new DOMParser().parseFromString(html, 'text/html');
+            const nextBody = documentFragment.getElementById('category-table-body');
+            const nextPagination = documentFragment.getElementById('category-pagination');
+            if (!nextBody || !nextPagination) {
+                throw new Error('Phản hồi tìm kiếm danh mục không hợp lệ.');
+            }
+
+            body.replaceWith(nextBody);
+            body = nextBody;
+            pagination.innerHTML = nextPagination.innerHTML;
+            filterCategoryRows();
+            updateAddress(url);
+        } catch (requestError) {
+            if (requestError.name !== 'AbortError') {
+                console.error(requestError);
+                error.textContent = 'Không thể tải kết quả tìm kiếm. Vui lòng thử lại.';
+                error.classList.remove('d-none');
+            }
+        }
+    };
+
+    input.addEventListener('input', () => {
+        window.clearTimeout(debounceTimer);
+        debounceTimer = window.setTimeout(() => loadResults(searchUrl()), 150);
+    });
+
+    form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        window.clearTimeout(debounceTimer);
+        loadResults(searchUrl());
+    });
+
+    pagination.addEventListener('click', (event) => {
+        const link = event.target.closest('a.page-link');
+        if (!link || link.closest('.page-item').classList.contains('disabled')) {
+            return;
+        }
+
+        const url = new URL(link.href, window.location.href);
+        if (url.origin !== window.location.origin) {
+            return;
+        }
+        event.preventDefault();
+        url.searchParams.set('ajax', '1');
+        loadResults(url);
+    });
+
+    filterCategoryRows();
+})();
+</script>

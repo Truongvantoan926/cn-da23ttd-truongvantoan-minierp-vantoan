@@ -7,108 +7,59 @@ namespace App\Controllers;
 use App\Core\Controller;
 use App\Models\ActivityLog;
 use App\Models\User;
-use PDOException;
+use App\Services\MailService;
 use RuntimeException;
 
 final class AuthController extends Controller
 {
+    private const PASSWORD_RESET_NEUTRAL_MESSAGE =
+        'Nếu email thuộc hệ thống nội bộ, mã xác nhận đã được gửi tới hộp thư của bạn.';
+
     private ?User $userModel = null;
 
     public function index(): void
     {
+        $this->initializeLoginAttempts();
+
         if (isset($_SESSION['user_id'])) {
             $this->redirect('/dashboard/index');
         }
 
-        $error = $_SESSION['auth_error'] ?? null;
-        $success = $_SESSION['auth_success'] ?? null;
-        unset($_SESSION['auth_error']);
-        unset($_SESSION['auth_success']);
-        $this->showLoginForm(
-            is_string($error) ? $error : null,
-            is_string($success) ? $success : null
-        );
+        $this->showLoginWithFlash();
     }
 
     public function register(): void
     {
-        if (isset($_SESSION['user_id'])) {
-            $this->redirect('/dashboard/index');
-        }
-
-        $values = [
-            'username' => trim($this->postString('username')),
-            'full_name' => trim($this->postString('full_name')),
-            'phone' => trim($this->postString('phone')),
+        $_SESSION['shop_notice'] = [
+            'success' => false,
+            'message' => 'Chức năng tự đăng ký đã khóa. Vui lòng liên hệ Quản trị viên để được cấp tài khoản.',
         ];
-
-        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
-            if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
-                header('Allow: GET, POST');
-                http_response_code(405);
-                $this->showRegisterForm('Phương thức gửi yêu cầu không hợp lệ.');
-                return;
-            }
-
-            $this->showRegisterForm();
-            return;
-        }
-
-        if (!$this->hasValidCsrfToken()) {
-            $this->showRegisterForm('Phiên đăng ký đã hết hạn. Vui lòng thử lại.', $values);
-            return;
-        }
-
-        $password = $this->postString('password');
-        $error = $this->validateRegistration($values, $password);
-        if ($error !== null) {
-            $this->showRegisterForm($error, $values);
-            return;
-        }
-
-        $this->userModel = $this->userModel ?? new User();
-        if ($this->userModel->findByUsername($values['username']) !== false) {
-            $this->showRegisterForm('Tên đăng nhập đã được sử dụng.', $values);
-            return;
-        }
-
-        $roleId = $this->userModel->findLowestPrivilegeRoleId();
-        if ($roleId === null) {
-            throw new RuntimeException('Không tìm thấy vai trò để tạo tài khoản.');
-        }
-
-        $passwordHash = password_hash($password, PASSWORD_DEFAULT);
-        try {
-            $this->userModel->createAccount(
-                $values['username'],
-                $passwordHash,
-                $values['full_name'],
-                $values['phone'] !== '' ? $values['phone'] : null,
-                $roleId
-            );
-        } catch (PDOException $exception) {
-            if (
-                $exception->getCode() === '23000'
-                && isset($exception->errorInfo[1])
-                && (int) $exception->errorInfo[1] === 1062
-            ) {
-                $this->showRegisterForm('Tên đăng nhập đã được sử dụng.', $values);
-                return;
-            }
-
-            throw $exception;
-        }
-
-        $_SESSION['auth_success'] = 'Đăng ký thành công. Vui lòng đăng nhập.';
-        $this->redirect('/auth/index');
+        $this->redirect('/shop/index');
     }
 
     public function login(): void
     {
-        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+        $this->initializeLoginAttempts();
+
+        $requestMethod = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+        if ($requestMethod === 'GET') {
+            if (isset($_SESSION['user_id'])) {
+                $this->redirect('/dashboard/index');
+            }
+
+            $this->showLoginWithFlash();
+            return;
+        }
+
+        if ($requestMethod !== 'POST') {
             header('Allow: POST');
             http_response_code(405);
             $this->showLoginForm('Phương thức gửi yêu cầu không hợp lệ.');
+            return;
+        }
+
+        if (time() < $_SESSION['login_lock_until']) {
+            $this->showLoginForm($this->loginLockMessage());
             return;
         }
 
@@ -144,13 +95,18 @@ final class AuthController extends Controller
         $user = $this->userModel->findByUsername($username);
 
         if (!$user) {
-            $_SESSION['auth_error'] = 'Tài khoản không tồn tại';
-            $this->redirect('/auth/index');
+            $this->recordFailedLogin();
+            return;
         }
 
         $passwordHash = $user['password_hash'] ?? null;
         if (!is_string($passwordHash) || !password_verify($password, $passwordHash)) {
-            $_SESSION['auth_error'] = 'Mật khẩu không chính xác';
+            $this->recordFailedLogin();
+            return;
+        }
+
+        if (self::isExplicitlyLockedAccountStatus($user['status'] ?? null)) {
+            $_SESSION['auth_error'] = 'Tài khoản nội bộ đã bị khóa hoặc vô hiệu hóa. Vui lòng liên hệ quản trị viên.';
             $this->redirect('/auth/index');
         }
 
@@ -167,14 +123,71 @@ final class AuthController extends Controller
         }
 
         session_regenerate_id(true);
+        $_SESSION['login_attempts'] = 0;
+        $_SESSION['login_lock_until'] = 0;
         $_SESSION['user_id'] = (int) $user['id'];
         $_SESSION['username'] = (string) ($user['username'] ?? $username);
         $_SESSION['role_id'] = $roleId;
         $_SESSION['role_level'] = $roleLevel;
+        $this->clearPasswordResetSession();
         unset($_SESSION['csrf_token'], $_SESSION['auth_error']);
 
         (new ActivityLog())->log('auth.login', 'Đăng nhập hệ thống thành công.');
         $this->redirect('/dashboard/index');
+    }
+
+    public function forgotPassword(): void
+    {
+        if (isset($_SESSION['user_id'])) {
+            $this->redirect('/dashboard/index');
+        }
+
+        $requestMethod = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+        if ($requestMethod === 'GET') {
+            $error = null;
+            if ($this->hasPasswordResetSession() && (int) $_SESSION['reset_otp_expires'] <= time()) {
+                $this->clearPasswordResetSession();
+                $error = 'Mã xác minh đã hết hạn. Vui lòng nhập lại tài khoản để nhận mã mới.';
+            }
+            $success = $_SESSION['forgot_password_success'] ?? null;
+            unset($_SESSION['forgot_password_success']);
+            $this->showForgotPassword(
+                $error,
+                is_string($success) ? $success : null
+            );
+            return;
+        }
+
+        if ($requestMethod !== 'POST') {
+            header('Allow: GET, POST');
+            http_response_code(405);
+            $this->showForgotPassword('Phương thức gửi yêu cầu không hợp lệ.');
+            return;
+        }
+
+        if (!$this->hasValidCsrfToken()) {
+            $this->showForgotPassword(
+                'Yêu cầu không hợp lệ hoặc phiên đã hết hạn.',
+                null,
+                [],
+                $this->hasPasswordResetSession()
+            );
+            return;
+        }
+
+        $action = $this->postString('reset_action');
+        if ($action === 'restart') {
+            $this->clearPasswordResetSession();
+            $this->showForgotPassword();
+            return;
+        }
+
+        if ($action === 'reset') {
+            $this->verifyPasswordReset();
+            return;
+        }
+
+        $this->requestPasswordReset();
     }
 
     public function logout(): void
@@ -210,42 +223,248 @@ final class AuthController extends Controller
             'csrfToken' => $this->csrfToken(),
             'error' => $error,
             'success' => $success,
-            'pageTitle' => 'Đăng nhập - Mini ERP',
+            'pageTitle' => 'Đăng nhập nội bộ - Công ty TNHH Văn Toàn',
         ]);
     }
 
-    private function showRegisterForm(?string $error = null, array $values = []): void
+    private function showLoginWithFlash(): void
     {
-        $this->render('auth/register', [
-            'csrfToken' => $this->csrfToken(),
-            'error' => $error,
-            'values' => $values + ['username' => '', 'full_name' => '', 'phone' => ''],
-            'pageTitle' => 'Đăng ký - Mini ERP',
-        ]);
+        if (time() < $_SESSION['login_lock_until']) {
+            unset($_SESSION['auth_error']);
+            $this->showLoginForm($this->loginLockMessage());
+            return;
+        }
+
+        $error = $_SESSION['auth_error'] ?? null;
+        $success = $_SESSION['auth_success'] ?? null;
+        unset($_SESSION['auth_error'], $_SESSION['auth_success']);
+        $this->showLoginForm(
+            is_string($error) ? $error : null,
+            is_string($success) ? $success : null
+        );
     }
 
-    private function validateRegistration(array $values, string $password): ?string
+    private function initializeLoginAttempts(): void
     {
-        if (!preg_match('/\A[A-Za-z0-9][A-Za-z0-9_.-]{2,79}\z/', $values['username'])) {
-            return 'Tên đăng nhập phải có 3–80 ký tự, bắt đầu bằng chữ hoặc số.';
+        $_SESSION['login_attempts'] = max(0, (int) ($_SESSION['login_attempts'] ?? 0));
+        $_SESSION['login_lock_until'] = max(0, (int) ($_SESSION['login_lock_until'] ?? 0));
+    }
+
+    private function recordFailedLogin(): void
+    {
+        $_SESSION['login_attempts']++;
+
+        if ($_SESSION['login_attempts'] >= 5) {
+            $_SESSION['login_lock_until'] = time() + 60;
+            unset($_SESSION['auth_error']);
+        } else {
+            $_SESSION['auth_error'] = 'Tên đăng nhập hoặc mật khẩu không đúng.';
         }
 
-        if (preg_match('/\A[^\r\n]{1,150}\z/u', $values['full_name']) !== 1) {
-            return 'Họ tên là bắt buộc và không được vượt quá 150 ký tự.';
-        }
+        $this->redirect('/auth/index');
+    }
 
-        if (strlen($password) < 8 || strlen($password) > 72) {
-            return 'Mật khẩu phải có từ 8 đến 72 ký tự.';
-        }
+    private function loginLockMessage(): string
+    {
+        $remainingSeconds = max(1, $_SESSION['login_lock_until'] - time());
 
+        return sprintf(
+            'Bạn đã nhập sai quá 5 lần. Vui lòng thử lại sau %d giây.',
+            $remainingSeconds
+        );
+    }
+
+    private function requestPasswordReset(): void
+    {
+        $email = trim($this->postString('email'));
+        $values = ['email' => $email];
+
+        if ($email === '') {
+            $this->showForgotPassword('Vui lòng nhập email công việc.', null, $values);
+            return;
+        }
         if (
-            $values['phone'] !== ''
-            && preg_match('/\A[0-9+().\s-]{1,30}\z/u', $values['phone']) !== 1
+            strlen($email) > 150
+            || filter_var($email, FILTER_VALIDATE_EMAIL) === false
         ) {
-            return 'Số điện thoại không hợp lệ.';
+            $this->showForgotPassword('Địa chỉ email không hợp lệ.', null, $values);
+            return;
         }
 
-        return null;
+        $this->userModel = $this->userModel ?? new User();
+        $user = $this->userModel->findByEmail($email);
+        if (
+            $user === false
+            || self::isExplicitlyLockedAccountStatus($user['status'] ?? null)
+        ) {
+            $this->clearPasswordResetSession();
+            $this->showForgotPassword(
+                null,
+                self::PASSWORD_RESET_NEUTRAL_MESSAGE,
+                $values,
+                false
+            );
+            return;
+        }
+        if (!isset($user['id'])) {
+            throw new RuntimeException('Bản ghi tài khoản không có ID.');
+        }
+
+        $savedEmail = trim((string) ($user['email'] ?? ''));
+        if ($savedEmail === '' || filter_var($savedEmail, FILTER_VALIDATE_EMAIL) === false) {
+            $this->clearPasswordResetSession();
+            $this->showForgotPassword(
+                null,
+                self::PASSWORD_RESET_NEUTRAL_MESSAGE,
+                $values,
+                false
+            );
+            return;
+        }
+
+        $otp = (string) random_int(100000, 999999);
+        $recipientName = trim((string) ($user['full_name'] ?? ''));
+        $recipientName = $recipientName !== '' ? $recipientName : $savedEmail;
+        $escapedName = htmlspecialchars($recipientName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $htmlContent = '<!doctype html><html lang="vi"><head><meta charset="utf-8"></head>'
+            . '<body style="margin:0;padding:24px;background:#FAF8F2;font-family:Arial,sans-serif;">'
+            . '<div style="max-width:560px;margin:auto;padding:28px;background:#fff;border-radius:10px;">'
+            . '<h1 style="color:#0F4C45;font-size:22px;">Đặt lại mật khẩu - Công ty TNHH Văn Toàn</h1>'
+            . '<p>Xin chào ' . $escapedName . ',</p>'
+            . '<p>Mã xác minh đặt lại mật khẩu của bạn là:</p>'
+            . '<p style="padding:16px;background:#f1f5f4;text-align:center;'
+            . 'font-size:30px;font-weight:bold;letter-spacing:8px;color:#0F4C45;">'
+            . $otp . '</p>'
+            . '<p>Mã có hiệu lực trong 10 phút. Nếu bạn không yêu cầu đặt lại mật khẩu, '
+            . 'hãy bỏ qua email này.</p></div></body></html>';
+
+        $result = (new MailService())->sendEmail(
+            $savedEmail,
+            $recipientName,
+            'Mã OTP đặt lại mật khẩu - Công ty TNHH Văn Toàn',
+            $htmlContent
+        );
+
+        if ($result['success'] !== true) {
+            $this->clearPasswordResetSession();
+            $this->showForgotPassword($result['message'], null, $values);
+            return;
+        }
+
+        $this->clearPasswordResetSession();
+        $_SESSION['reset_user_id'] = (int) $user['id'];
+        $_SESSION['reset_user_email'] = $savedEmail;
+        $_SESSION['reset_otp'] = $otp;
+        $_SESSION['reset_otp_expires'] = time() + 600;
+        $_SESSION['reset_otp_attempts'] = 0;
+        $_SESSION['forgot_password_success'] = self::PASSWORD_RESET_NEUTRAL_MESSAGE;
+        $this->redirect('/auth/forgotPassword');
+    }
+
+    private function verifyPasswordReset(): void
+    {
+        if (!$this->hasPasswordResetSession()) {
+            $this->clearPasswordResetSession();
+            $this->showForgotPassword('Phiên xác minh không còn hợp lệ. Vui lòng yêu cầu mã mới.');
+            return;
+        }
+
+        if ((int) $_SESSION['reset_otp_expires'] <= time()) {
+            $this->clearPasswordResetSession();
+            $this->showForgotPassword('Mã xác minh đã hết hạn. Vui lòng yêu cầu mã mới.');
+            return;
+        }
+
+        $otp = trim($this->postString('otp'));
+        if (
+            preg_match('/\A[0-9]{6}\z/', $otp) !== 1
+            || !hash_equals((string) $_SESSION['reset_otp'], $otp)
+        ) {
+            $attempts = (int) ($_SESSION['reset_otp_attempts'] ?? 0) + 1;
+            if ($attempts >= 5) {
+                $this->clearPasswordResetSession();
+                $this->showForgotPassword('Bạn đã nhập sai mã quá nhiều lần. Vui lòng yêu cầu mã mới.');
+                return;
+            }
+            $_SESSION['reset_otp_attempts'] = $attempts;
+            $this->showForgotPassword('Mã xác minh không chính xác.', null, [], true);
+            return;
+        }
+
+        $newPassword = $this->postString('new_password');
+        $confirmPassword = $this->postString('confirm_password');
+        if (strlen($newPassword) < 8 || strlen($newPassword) > 72) {
+            $this->showForgotPassword('Mật khẩu mới phải dài từ 8 đến 72 byte.', null, [], true);
+            return;
+        }
+        if (!hash_equals($newPassword, $confirmPassword)) {
+            $this->showForgotPassword('Mật khẩu xác nhận không khớp.', null, [], true);
+            return;
+        }
+
+        $userId = (int) $_SESSION['reset_user_id'];
+        $passwordHash = password_hash($newPassword, PASSWORD_DEFAULT);
+        if (!is_string($passwordHash)) {
+            throw new RuntimeException('Không thể mã hóa mật khẩu mới.');
+        }
+        $this->userModel = $this->userModel ?? new User();
+        if ($this->userModel->updatePasswordHash($userId, $passwordHash) !== 1) {
+            $this->clearPasswordResetSession();
+            $this->showForgotPassword('Không thể cập nhật mật khẩu tài khoản. Vui lòng yêu cầu mã mới.');
+            return;
+        }
+
+        $this->clearPasswordResetSession();
+        unset($_SESSION['csrf_token'], $_SESSION['auth_error']);
+        (new ActivityLog())->log(
+            'auth.reset_password',
+            sprintf('Đặt lại mật khẩu tài khoản #%d bằng mã email.', $userId)
+        );
+        $_SESSION['auth_success'] = 'Đổi mật khẩu thành công. Vui lòng đăng nhập bằng mật khẩu mới.';
+        $this->redirect('/auth/login');
+    }
+
+    private function showForgotPassword(
+        ?string $error = null,
+        ?string $success = null,
+        array $values = [],
+        ?bool $showOtpStep = null
+    ): void {
+        $showOtpStep = $showOtpStep ?? $this->hasPasswordResetSession();
+        $this->render('auth/forgot_password', [
+            'csrfToken' => $this->csrfToken(),
+            'email' => (string) ($_SESSION['reset_user_email'] ?? ($values['email'] ?? '')),
+            'error' => $error,
+            'pageTitle' => 'Quên mật khẩu - Công ty TNHH Văn Toàn',
+            'showOtpStep' => $showOtpStep,
+            'success' => $success,
+        ]);
+    }
+
+    private function hasPasswordResetSession(): bool
+    {
+        return isset(
+            $_SESSION['reset_user_id'],
+            $_SESSION['reset_user_email'],
+            $_SESSION['reset_otp'],
+            $_SESSION['reset_otp_expires']
+        )
+            && is_numeric($_SESSION['reset_user_id'])
+            && is_string($_SESSION['reset_user_email'])
+            && is_string($_SESSION['reset_otp'])
+            && preg_match('/\A[0-9]{6}\z/', $_SESSION['reset_otp']) === 1
+            && is_numeric($_SESSION['reset_otp_expires']);
+    }
+
+    private function clearPasswordResetSession(): void
+    {
+        unset(
+            $_SESSION['reset_user_id'],
+            $_SESSION['reset_user_email'],
+            $_SESSION['reset_otp'],
+            $_SESSION['reset_otp_expires'],
+            $_SESSION['reset_otp_attempts']
+        );
     }
 
     private function postString(string $field): string

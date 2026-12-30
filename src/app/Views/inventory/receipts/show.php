@@ -71,7 +71,12 @@
     <section class="card border-0 shadow-sm mx-auto" style="max-width: 1000px;">
         <div class="card-body p-4 p-lg-5">
             <div class="text-center mb-4">
-                <div class="fw-bold text-uppercase">Công ty / Doanh nghiệp</div>
+                <?php
+                $brandVariant = 'light';
+                $brandContext = 'print';
+                require dirname(__DIR__, 2) . '/partials/brand_logo.php';
+                unset($brandVariant, $brandContext);
+                ?>
                 <h1 class="h4 text-uppercase mt-3 mb-1"><?= $isInbound ? 'Phiếu nhập kho' : 'Phiếu xuất kho' ?></h1>
                 <div class="text-secondary">Mã phiếu: <?= htmlspecialchars((string) $receipt['code'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></div>
             </div>
@@ -128,7 +133,7 @@
                                 <td><?= htmlspecialchars((string) $item['sku'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
                                 <td><?= htmlspecialchars((string) $item['product_name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
                                 <td><?= htmlspecialchars((string) $item['unit'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
-                                <td class="text-end"><?= number_format((int) $item['qty'], 0, ',', '.') ?></td>
+                                <td class="text-end"><?= (int) $item['qty'] ?></td>
                                 <td class="text-end text-nowrap"><?= \App\Core\CurrencyFormatter::format($item['price']) ?>&nbsp;₫</td>
                                 <td class="text-end text-nowrap"><?= \App\Core\CurrencyFormatter::format($item['total']) ?>&nbsp;₫</td>
                             </tr>

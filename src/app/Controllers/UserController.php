@@ -8,6 +8,7 @@ use App\Core\AuthMiddleware;
 use App\Core\Controller;
 use App\Models\ActivityLog;
 use App\Models\User;
+use PDOException;
 use RuntimeException;
 
 final class UserController extends Controller
@@ -25,18 +26,131 @@ final class UserController extends Controller
             throw new RuntimeException('Không tìm thấy vai trò để quản lý tài khoản.');
         }
 
+        $search = $_GET['q'] ?? '';
+        $search = is_string($search) ? trim($search) : '';
+        $roleValue = $_GET['role_id'] ?? '';
+        $roleValue = is_string($roleValue) ? $roleValue : '';
+        $roleFilter = null;
+        if ($roleValue !== '') {
+            $parsedRoleId = filter_var(
+                $roleValue,
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]
+            );
+            foreach ($roles as $role) {
+                if ($parsedRoleId !== false && (int) $role['id'] === $parsedRoleId) {
+                    $roleFilter = $parsedRoleId;
+                    break;
+                }
+            }
+        }
+
         $error = $_SESSION['user_management_error'] ?? null;
         $success = $_SESSION['user_management_success'] ?? null;
         unset($_SESSION['user_management_error'], $_SESSION['user_management_success']);
+        if ($roleValue !== '' && $roleFilter === null && (!is_string($error) || $error === '')) {
+            $error = 'Vai trò lọc không hợp lệ.';
+        }
 
         $this->render('users/index', [
             'csrfToken' => $this->csrfToken(),
             'error' => is_string($error) ? $error : null,
             'roles' => $roles,
+            'search' => $search,
+            'selectedRoleId' => $roleFilter,
             'success' => is_string($success) ? $success : null,
-            'users' => $userModel->getAccountsWithRoles(),
-            'pageTitle' => 'Quản lý tài khoản - Mini ERP',
+            'users' => $userModel->getAccountsWithRoles($search, $roleFilter),
+            'pageTitle' => 'Quản lý tài khoản - Công ty TNHH Văn Toàn',
         ]);
+    }
+
+    public function create(): void
+    {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            header('Allow: POST');
+            http_response_code(405);
+            return;
+        }
+
+        if (!$this->hasValidCsrfToken()) {
+            $this->redirectWithError('Yêu cầu không hợp lệ hoặc phiên đã hết hạn.');
+        }
+
+        $username = trim($this->postString('username'));
+        $fullName = trim($this->postString('full_name'));
+        $emailValue = trim($this->postString('email'));
+        $password = $this->postString('password');
+        $roleId = filter_var(
+            $_POST['role_id'] ?? null,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        );
+
+        if (!preg_match('/\A[A-Za-z0-9][A-Za-z0-9_.-]{2,79}\z/', $username)) {
+            $this->redirectWithError('Tên đăng nhập phải có 3–80 ký tự, bắt đầu bằng chữ hoặc số.');
+        }
+        if (preg_match('/\A[^\r\n]{1,150}\z/u', $fullName) !== 1) {
+            $this->redirectWithError('Họ tên là bắt buộc và không được vượt quá 150 ký tự.');
+        }
+        if (strlen($password) < 8 || strlen($password) > 72) {
+            $this->redirectWithError('Mật khẩu phải có từ 8 đến 72 ký tự.');
+        }
+        if (
+            $emailValue !== ''
+            && (
+                strlen($emailValue) > 150
+                || filter_var($emailValue, FILTER_VALIDATE_EMAIL) === false
+            )
+        ) {
+            $this->redirectWithError('Địa chỉ email không hợp lệ hoặc vượt quá 150 ký tự.');
+        }
+        if ($roleId === false) {
+            $this->redirectWithError('Vai trò được chọn không hợp lệ.');
+        }
+
+        $userModel = new User();
+        $selectedRole = null;
+        foreach ($userModel->getAssignableRoles() as $role) {
+            if ((int) $role['id'] === $roleId) {
+                $selectedRole = $role;
+                break;
+            }
+        }
+        if ($selectedRole === null) {
+            $this->redirectWithError('Vai trò được chọn không tồn tại.');
+        }
+        if ($userModel->findByUsername($username) !== false) {
+            $this->redirectWithError('Tên đăng nhập đã được sử dụng.');
+        }
+
+        try {
+            $userModel->createAccount(
+                $username,
+                password_hash($password, PASSWORD_DEFAULT),
+                $fullName,
+                null,
+                $emailValue !== '' ? $emailValue : null,
+                $roleId
+            );
+        } catch (PDOException $exception) {
+            if (
+                $exception->getCode() === '23000'
+                && isset($exception->errorInfo[1])
+                && (int) $exception->errorInfo[1] === 1062
+            ) {
+                $this->redirectWithError('Tên đăng nhập đã được sử dụng.');
+            }
+
+            throw $exception;
+        }
+
+        (new ActivityLog())->log(
+            'user.created',
+            sprintf('Tạo tài khoản %s với vai trò %s.', $username, (string) $selectedRole['name'])
+        );
+
+        $_SESSION['user_management_success'] = 'Đã tạo tài khoản.';
+        $this->redirect('/user/index');
     }
 
     public function update(string $id): void
@@ -57,9 +171,21 @@ final class UserController extends Controller
             FILTER_VALIDATE_INT,
             ['options' => ['min_range' => 1]]
         );
-        if ($userId === false || $roleId === false) {
+        $emailValue = $_POST['email'] ?? '';
+        if ($userId === false || $roleId === false || !is_string($emailValue)) {
             $this->redirectWithError('Tài khoản hoặc vai trò không hợp lệ.');
         }
+        $emailValue = trim($emailValue);
+        if (
+            $emailValue !== ''
+            && (
+                strlen($emailValue) > 150
+                || filter_var($emailValue, FILTER_VALIDATE_EMAIL) === false
+            )
+        ) {
+            $this->redirectWithError('Địa chỉ email không hợp lệ hoặc vượt quá 150 ký tự.');
+        }
+        $email = $emailValue !== '' ? $emailValue : null;
 
         $userModel = new User();
         $account = $userModel->findAccountWithRoleById($userId);
@@ -103,26 +229,69 @@ final class UserController extends Controller
             $this->redirectWithError('Không thể hạ quyền quản trị viên cuối cùng.');
         }
 
-        if ($roleId === (int) $account['role_id']) {
-            $_SESSION['user_management_success'] = 'Vai trò của tài khoản không thay đổi.';
+        $currentEmail = trim((string) ($account['email'] ?? ''));
+        if (
+            $roleId === (int) $account['role_id']
+            && strcasecmp($emailValue, $currentEmail) === 0
+        ) {
+            $_SESSION['user_management_success'] = 'Thông tin tài khoản không thay đổi.';
             $this->redirect('/user/index');
         }
 
-        if ($userModel->updateRole($userId, $roleId) !== 1) {
-            $this->redirectWithError('Không thể cập nhật vai trò. Vui lòng tải lại trang.');
+        if ($userModel->updateRoleAndRecoveryEmail($userId, $roleId, $email) !== 1) {
+            $this->redirectWithError('Không thể cập nhật tài khoản. Vui lòng tải lại trang.');
         }
 
         (new ActivityLog())->log(
-            'user.role_updated',
+            $roleId !== (int) $account['role_id'] ? 'user.role_updated' : 'user.email_updated',
             sprintf(
-                'Cập nhật vai trò tài khoản %s từ %s thành %s.',
+                'Cập nhật tài khoản %s: vai trò %s, email %s.',
                 (string) $account['username'],
-                (string) $account['role_name'],
-                (string) $selectedRole['name']
+                (string) $selectedRole['name'],
+                $email ?? 'đã xóa'
             )
         );
 
-        $_SESSION['user_management_success'] = 'Đã cập nhật vai trò tài khoản.';
+        $_SESSION['user_management_success'] = 'Đã cập nhật tài khoản.';
+        $this->redirect('/user/index');
+    }
+
+    public function resetPassword(string $id): void
+    {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            header('Allow: POST');
+            http_response_code(405);
+            return;
+        }
+
+        if (!$this->hasValidCsrfToken()) {
+            $this->redirectWithError('Yêu cầu không hợp lệ hoặc phiên đã hết hạn.');
+        }
+
+        $userId = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $password = $this->postString('password');
+        if ($userId === false) {
+            $this->redirectWithError('Tài khoản cần đặt lại mật khẩu không hợp lệ.');
+        }
+        if (strlen($password) < 8 || strlen($password) > 72) {
+            $this->redirectWithError('Mật khẩu phải có từ 8 đến 72 ký tự.');
+        }
+
+        $userModel = new User();
+        $account = $userModel->findAccountWithRoleById($userId);
+        if ($account === null) {
+            $this->redirectWithError('Không tìm thấy tài khoản cần đặt lại mật khẩu.');
+        }
+        if ($userModel->updatePasswordHash($userId, password_hash($password, PASSWORD_DEFAULT)) !== 1) {
+            $this->redirectWithError('Không thể đặt lại mật khẩu. Vui lòng tải lại trang.');
+        }
+
+        (new ActivityLog())->log(
+            'user.password_reset',
+            sprintf('Đặt lại mật khẩu cho tài khoản %s.', (string) $account['username'])
+        );
+
+        $_SESSION['user_management_success'] = 'Đã đặt lại mật khẩu tài khoản.';
         $this->redirect('/user/index');
     }
 
@@ -203,5 +372,12 @@ final class UserController extends Controller
         }
 
         return $token;
+    }
+
+    private function postString(string $field): string
+    {
+        $value = $_POST[$field] ?? '';
+
+        return is_string($value) ? $value : '';
     }
 }

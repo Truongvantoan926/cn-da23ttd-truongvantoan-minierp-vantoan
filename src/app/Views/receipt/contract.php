@@ -69,21 +69,68 @@ $escape = static fn (mixed $value): string => htmlspecialchars(
     'UTF-8'
 );
 $isInbound = $receipt['type'] === 'IN';
-$buyerName = $isInbound ? 'CÔNG TY MINI ERP' : ($receipt['partner_name'] ?? 'Khách hàng');
-$sellerName = $isInbound ? ($receipt['partner_name'] ?? 'Nhà cung cấp') : 'CÔNG TY MINI ERP';
+$buyerName = $isInbound ? 'CÔNG TY TNHH VĂN TOÀN' : ($receipt['partner_name'] ?? 'Khách hàng');
+$sellerName = $isInbound ? ($receipt['partner_name'] ?? 'Nhà cung cấp') : 'CÔNG TY TNHH VĂN TOÀN';
 $paymentBank = $isInbound ? ($receipt['partner_bank_name'] ?? null) : 'Vietcombank';
 $paymentAccount = $isInbound ? ($receipt['partner_bank_account'] ?? null) : '0123456789';
-$paymentHolder = $isInbound ? ($receipt['partner_account_holder'] ?? null) : 'CONG TY MINI ERP';
+$paymentHolder = $isInbound ? ($receipt['partner_account_holder'] ?? null) : 'CONG TY TNHH VAN TOAN';
 ?>
 
 <main class="container-fluid flex-grow-1 py-4">
     <div class="no-print d-flex justify-content-between align-items-center gap-3 mb-3">
         <a class="btn btn-link text-decoration-none" href="<?= BASE_URL ?>/receipt/index">Quay lại danh sách</a>
-        <button class="btn btn-primary" type="button" onclick="window.print()">In hợp đồng</button>
+        <div class="d-flex align-items-center flex-wrap justify-content-end gap-2">
+            <?php if (isset($emailNotice) && is_array($emailNotice)): ?>
+                <div class="alert <?= $emailNotice['success'] ? 'alert-success' : 'alert-danger' ?> mb-0" role="status">
+                    <?= htmlspecialchars($emailNotice['message'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
+                </div>
+            <?php endif; ?>
+            <span class="small text-secondary">
+                Email đối tác: <?= htmlspecialchars(
+                    (string) ($receipt['partner_email'] ?? 'Chưa có'),
+                    ENT_QUOTES | ENT_SUBSTITUTE,
+                    'UTF-8'
+                ) ?>
+            </span>
+            <?php if (
+                !empty($canSendEmail)
+                && filter_var((string) ($receipt['partner_email'] ?? ''), FILTER_VALIDATE_EMAIL) !== false
+            ): ?>
+                <form
+                    action="<?= BASE_URL ?>/receipt/sendEmail/<?= rawurlencode((string) $receipt['id']) ?>"
+                    method="POST"
+                >
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(
+                        (string) $csrfToken,
+                        ENT_QUOTES | ENT_SUBSTITUTE,
+                        'UTF-8'
+                    ) ?>">
+                    <input
+                        type="hidden"
+                        name="recipient_email"
+                        value="<?= htmlspecialchars(
+                            (string) $receipt['partner_email'],
+                            ENT_QUOTES | ENT_SUBSTITUTE,
+                            'UTF-8'
+                        ) ?>"
+                    >
+                    <button class="btn btn-outline-primary btn-sm" type="submit">
+                        Gửi Gmail cho đối tác
+                    </button>
+                </form>
+            <?php endif; ?>
+            <button class="btn btn-primary" type="button" onclick="window.print()">In hợp đồng</button>
+        </div>
     </div>
 
     <article class="print-document shadow-sm">
         <header class="text-center mb-4">
+            <?php
+            $brandVariant = 'light';
+            $brandContext = 'print';
+            require dirname(__DIR__) . '/partials/brand_logo.php';
+            unset($brandVariant, $brandContext);
+            ?>
             <div class="fw-bold">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
             <div class="fw-bold text-decoration-underline">Độc lập - Tự do - Hạnh phúc</div>
             <h1 class="h4 fw-bold mt-4 mb-1">HỢP ĐỒNG MUA BÁN HÀNG HÓA</h1>
@@ -99,11 +146,7 @@ $paymentHolder = $isInbound ? ($receipt['partner_account_holder'] ?? null) : 'CO
 
         <section class="mb-3">
             <h2 class="h6 fw-bold">BÊN A (BÊN MUA): <?= $escape($buyerName) ?></h2>
-            <?php if (!$isInbound): ?>
-                <div>Đại diện: Công ty Mini ERP</div>
-            <?php else: ?>
-                <div>Đại diện: Công ty Mini ERP</div>
-            <?php endif; ?>
+            <div>Đại diện: Công ty TNHH Văn Toàn</div>
             <div>Địa chỉ: <?= $isInbound ? '—' : $escape($receipt['partner_address']) ?></div>
             <div>Điện thoại: <?= $isInbound ? '—' : $escape($receipt['partner_phone']) ?></div>
             <div>Email: <?= $isInbound ? '—' : $escape($receipt['partner_email']) ?></div>
@@ -111,7 +154,7 @@ $paymentHolder = $isInbound ? ($receipt['partner_account_holder'] ?? null) : 'CO
 
         <section class="mb-4">
             <h2 class="h6 fw-bold">BÊN B (BÊN BÁN): <?= $escape($sellerName) ?></h2>
-            <div>Đại diện: <?= $isInbound ? $escape($receipt['partner_name']) : 'Công ty Mini ERP' ?></div>
+            <div>Đại diện: <?= $isInbound ? $escape($receipt['partner_name']) : 'Công ty TNHH Văn Toàn' ?></div>
             <div>Địa chỉ: <?= $isInbound ? $escape($receipt['partner_address']) : '—' ?></div>
             <div>Điện thoại: <?= $isInbound ? $escape($receipt['partner_phone']) : '—' ?></div>
             <div>Email: <?= $isInbound ? $escape($receipt['partner_email']) : '—' ?></div>
@@ -137,7 +180,7 @@ $paymentHolder = $isInbound ? ($receipt['partner_account_holder'] ?? null) : 'CO
                                 <td><?= $index + 1 ?></td>
                                 <td><?= $escape($item['product_name']) ?></td>
                                 <td><?= $escape($item['unit']) ?></td>
-                                <td class="text-end"><?= number_format((int) $item['qty'], 0, ',', '.') ?></td>
+                                <td class="text-end"><?= (int) $item['qty'] ?></td>
                                 <td class="text-end text-nowrap"><?= \App\Core\CurrencyFormatter::format($item['price']) ?> ₫</td>
                                 <td class="text-end text-nowrap"><?= \App\Core\CurrencyFormatter::format($item['total']) ?> ₫</td>
                             </tr>
